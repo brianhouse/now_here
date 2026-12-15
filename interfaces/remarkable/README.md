@@ -1,0 +1,33 @@
+# reMarkable connector
+
+Pulls the "Quick sheets" notebook from a reMarkable over USB. Each page becomes an entry with the page as a PDF attachment. The worker does the handwriting OCR.
+
+## How it works
+
+- Finds the notebook over SSH and reads its page list, page tags, and page times
+- Downloads the notebook as one PDF from the USB web interface, then splits it into pages
+- A page tagged `cont` joins the page before it, so one entry can have several pages
+- Blank pages (no `.rm` file) and deleted pages are skipped
+- A page group is skipped until it has been untouched for an hour (`SETTLE`), so a half-written page or a missing `cont` page is not posted early
+- Capture time is the first page's modification time; the UTC offset is this machine's local offset at that moment
+- Posts with `source: remarkable` and `source_id` set to the first page's id, so re-runs do not duplicate
+- If the returned entry already has an attachment, it does not upload the PDF again
+
+## Setup
+
+- Turn on the USB web interface on the tablet: Settings > General > Storage > USB web interface. Each software update turns it off.
+- Put an SSH key on the tablet, or set `REMARKABLE_PASSWORD`
+- Set `NH_API` (default `http://localhost:8765/api`, the stub) and `NH_TOKEN` (a `capture` token)
+
+```
+python3 -m venv venv
+venv/bin/pip install -r requirements.txt
+```
+
+## Run every 4 hours (crontab)
+
+```
+0 */4 * * * cd ~/Studio/somewhere/interfaces/remarkable && NH_TOKEN=... venv/bin/python remarkable.py
+```
+
+If the tablet is not connected, it exits with "reMarkable not connected".

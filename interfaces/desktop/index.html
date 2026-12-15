@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>now/here</title>
+  <link rel="stylesheet" href="style.css">
+  <script type="module" src="app.js"></script>
+</head>
+<body>
+  <header id="top">
+    <a href="#new" id="new">NEW</a> |
+    <label for="search">SEARCH:</label>
+    <input id="search" type="text" autocomplete="off" spellcheck="false">
+    <span id="flash" role="status"></span>
+  </header>
+  <aside id="sidebar">
+    <div id="pinned"></div>
+    <div id="list-head"></div>
+    <div id="list"></div>
+    <div id="sidebar-foot"><a href="#trash">trash</a></div>
+  </aside>
+  <main id="pane">
+    <div id="stream-head"></div>
+    <div id="filters">
+      from <input type="date" id="f-start">
+      to <input type="date" id="f-end">
+      place <select id="f-place"><option value="">any</option></select>
+      text <input type="text" id="f-text" spellcheck="false">
+      <a href="#" id="f-clear">clear</a>
+    </div>
+    <div id="add"><a href="#">+ add to this stream</a></div>
+    <div id="stream"></div>
+    <div id="stream-foot"></div>
+  </main>
+</body>
+</html>
