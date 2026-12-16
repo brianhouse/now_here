@@ -1,8 +1,9 @@
-@reboot /Users/house/Studio/now_here/launch.sh
 @reboot /Users/house/Studio/now_here/backup/backup.sh
-@reboot /Users/house/Studio/now_here/connectors/notes.sh > /dev/null 2>&1
-@reboot /Users/house/Studio/now_here/connectors/fastmail.py
+@reboot cd /Users/house/Studio/somewhere/interfaces/remarkable && venv/bin/python remarkable.py
+@reboot cd /Users/house/Studio/somewhere/interfaces/email && venv/bin/python fastmail.py
+@reboot cd /Users/house/Studio/somewhere/interfaces/notes && venv/bin/python notes.py
 
 29 */4 * * * /Users/house/Studio/now_here/backup/backup.sh
-31 */4 * * * /Users/house/Studio/now_here/connectors/notes.sh > /dev/null 2>&1
-25 */4 * * * /Users/house/Studio/now_here/connectors/fastmail.py
+0 */4 * * * cd /Users/house/Studio/somewhere/interfaces/remarkable && venv/bin/python remarkable.py
+25 */4 * * * cd /Users/house/Studio/somewhere/interfaces/email && venv/bin/python fastmail.py
+31 */4 * * * cd /Users/house/Studio/somewhere/interfaces/notes && venv/bin/python notes.py
