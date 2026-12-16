@@ -16,8 +16,11 @@ Pulls the "Quick sheets" notebook from a reMarkable over USB. Each page becomes 
 ## Setup
 
 - Turn on the USB web interface on the tablet: Settings > General > Storage > USB web interface. Each software update turns it off.
-- Put an SSH key on the tablet, or set `REMARKABLE_PASSWORD`
-- Set `NH_API` (default `http://localhost:8765/api`, the stub) and `NH_TOKEN` (a `capture` token)
+- Put an SSH key on the tablet, or use its root password (Settings > Help > Copyright and licenses, under GPLv3 Compliance)
+- Copy `config.yaml.smp` to `config.yaml` and fill it in:
+  - `api` (default `http://localhost:8765/api`, the stub) and `token` (a `capture` token; the stub needs none)
+  - `remarkable`: `password`, or leave it empty to use your SSH key
+- `config.yaml` is already in `.gitignore`. Make it readable only by you: `chmod 600 config.yaml`
 
 ```
 python3 -m venv venv
@@ -27,7 +30,7 @@ venv/bin/pip install -r requirements.txt
 ## Run every 4 hours (crontab)
 
 ```
-0 */4 * * * cd ~/Studio/somewhere/interfaces/remarkable && NH_TOKEN=... venv/bin/python remarkable.py
+0 */4 * * * cd ~/Studio/somewhere/interfaces/remarkable && venv/bin/python remarkable.py
 ```
 
 If the tablet is not connected, it exits with "reMarkable not connected".

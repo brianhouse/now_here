@@ -1,0 +1,13 @@
+api: http://localhost:8765/api
+token:
+
+imap:
+  host: imap.fastmail.com
+  username:
+  password:
+
+addresses:
+  - you@example.com
+
+to_address:
+  - todo@example.com

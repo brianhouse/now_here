@@ -1,22 +1,26 @@
 import io
 import json
-import os
 import sys
 import time
 from datetime import datetime, timezone
+from pathlib import Path
 
 import paramiko
 import requests
+import yaml
 from pypdf import PdfReader, PdfWriter
 
 HOST = '10.11.99.1'
 XOCHITL = '/home/root/.local/share/remarkable/xochitl'
 NOTEBOOK = 'Quick sheets'
 SETTLE = 3600
-API = os.environ.get('NH_API', 'http://localhost:8765/api')
+
+config = yaml.safe_load(Path(__file__).with_name('config.yaml').read_text())
+API = config.get('api') or 'http://localhost:8765/api'
+PASSWORD = (config.get('remarkable') or {}).get('password')
 
 api = requests.Session()
-api.headers['Authorization'] = f"Bearer {os.environ.get('NH_TOKEN', '')}"
+api.headers['Authorization'] = f"Bearer {config.get('token') or ''}"
 
 
 def run(ssh, command):
@@ -28,7 +32,7 @@ def find_notebook(ssh):
                      ' | xargs -r grep -L "trash"').split()
     if not found:
         sys.exit(f'{NOTEBOOK} not found')
-    return os.path.basename(found[0]).removesuffix('.metadata')
+    return Path(found[0]).stem
 
 
 def read_pages(ssh, uuid):
@@ -87,7 +91,7 @@ def main():
         ssh.set_missing_host_key_policy(paramiko.AutoAddPolicy())
         try:
             ssh.connect(HOST, username='root', timeout=10,
-                        password=os.environ.get('REMARKABLE_PASSWORD'))
+                        password=PASSWORD)
         except OSError:
             sys.exit('reMarkable not connected')
         uuid = find_notebook(ssh)
