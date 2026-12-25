@@ -9,7 +9,7 @@ This is a note-taking / second-brain system that House has used since 2005, upgr
 
 We are going to create a next-generation version.
 - shed the interface layer so that it is a pure json api that retrieves entries
-- we will work on "connectors" on another pass, and the primary front end will become a an app
+- the old "connectors" become interfaces: separate clients of the API (reMarkable, Email, and Notes exist, tested against the stub), and the primary front end will become an app
 - we are going to upgrade the mongo version so that we can use vector search / embeddings / free-text queries (also with improved ability to search by time and location)
 - in addition to text, the image and PDF end points will be improved (with OCR for PDFs), and an audio end point added geared toward Voice Memos on iOS and WatchOS.
 - text (and OCR'd) entries should use markdown (or an enhanced markdown that includes the ability to have checkboxes)
@@ -58,7 +58,7 @@ We are going to create a next-generation version.
 - Attachments are served with HTTP range support so audio can seek and stream (Starlette's `FileResponse` does this)
 - Edit history is paginated, newest first
 - Clients learn about worker results (tags, transcripts, and OCR) and edits from other devices by polling "changes since"
-- Entries have a type (text, piano, meeting, entry, or to-do), which routes them through the worker
+- Entries have a type, which routes them through the workers: text, plus for audio music, self-talk, Teo, conversation, or to-do; an audio type comes from a spoken tag or a confirmed worker guess (see Voice Memos)
 - Each entry stores its source id (Voice Memo id, email Message-ID, or reMarkable page id) as an opaque string, in its source's own format; a unique index on source plus source id means re-running a connector or retrying an upload never duplicates, and ids from different sources can't clash
 - Clients supply capture time with its UTC offset; the API uses that, not ingest time
 - The worker can send email (SMTP settings in config), for to-dos
@@ -99,23 +99,33 @@ We are going to create a next-generation version.
 - Transcription models are swappable behind one function returning text, timestamped segments, and the model name; the model name is stored with each transcript
 - Candidates: Parakeet TDT v3 via `sherpa-onnx` (more accurate in English, faster, fewer hallucinations in silence, 25 languages, hotwords untested) or Whisper (99 languages, initial prompt for names and jargon); choose by testing on real memos
 - Four processes: API, worker, Ollama, and Mongo (with `mongot`)
-- To verify: `mongot` may be Linux-only (Docker on a Mac via `mongodb-atlas-local`) and may need a replica set (a single node is fine)
+- `mongot` is Linux only (confirmed in MongoDB's docs), so `mongod` and `mongot` both run in containers under OrbStack (decided 2026-12-16); the new Mongo uses host port 27018, beside the old one on 27017
+- To verify: whether `mongot` needs a replica set (a single node is fine)
+- Ollama and the workers run natively, because containers on a Mac get no GPU; workers talk only to the API
+- Core setup: `db.py` holds the client and an `ensure_indexes()` that a FastAPI lifespan calls at startup; indexes are unique `source` plus `source_id`, 2dsphere on `location`, time, and tags
 
 ### Files
 - Text and metadata live in Mongo; originals (images, PDFs, and audio) live on disk
 - Originals are stored untouched (HEIC, m4a, and PDF as uploaded — the current PNG conversion drops EXIF), with derivatives generated alongside
 - Derived text (OCR and transcripts) and embeddings are stored on the entry so they're searchable; the files remain the source and can be reprocessed
 - An entry can have multiple attachments, each with its own id, type, and filename
-- One configurable storage root outside the repo (not `static/data`), so S3 is a later swap
+- All data lives in one gitignored `data/` folder in the repo root (decided 2026-12-16):
+  - `data/mongo`: the `mongod` database files, bind-mounted into the container
+  - `data/mongot`: the `mongot` search and vector indexes, rebuildable from Mongo
+  - `data/files`: originals and their derivatives
+  - `data/backup`: dumps from the backup routine (see Backups)
+- The files path stays configurable, so S3 is a later swap
+- `git clean -fdx` deletes `data/`, so never run it here
 - Files are served through the API, not as static files
 - Backups must cover files as well as the database (see Backups)
 
 ### Processing pipeline
-- The API saves the entry immediately and marks it queued; a separate worker does the slow work
+- The API saves the entry immediately and marks it queued; workers do the slow work
+- Workers are separate local clients of the API, not part of the core: they talk only to the API, never to Mongo
 - Worker steps: PDF text extraction (PyMuPDF), OCR for scans and handwriting (Ollama vision model), transcription, embedding, and tagging
-- Mongo is the job queue — no Celery or Redis
-- The worker processes an entry only once it has been untouched for about a minute
-- The worker writes only derived fields, never content, and its writes are conditional on the entry version it read; stale results are discarded and the entry is reprocessed
+- Workers find work through an API query for unprocessed entries; no job queue (no Celery, Redis, or Mongo queue)
+- A worker processes an entry only once it has been untouched for about a minute
+- Workers write only derived fields, never content, through the API, and their writes are conditional on the entry version it read; stale results are discarded and the entry is reprocessed
 - Each vector stores the name of the model that made it, so a model change means a clean re-embed
 - Transcripts keep timestamps
 - Voice commands (append, edit, and check off) are interpreted by the assistant, not the worker: the worker transcribes a command-type recording and hands it to the assistant, which turns it into a proposal
@@ -137,7 +147,7 @@ We are going to create a next-generation version.
 - A location gives the entry's timezone (via a location-to-timezone lookup), as does a photo's EXIF offset
 
 ### Editing and sync
-- Saving: ⌘S, or switching context (another entry, another stream, or leaving the page); each save is a version; no edit mode and no save button (see `DESKTOP.md`)
+- Saving: ⌘S, or switching context (another entry, another stream, or leaving the page); each save is a version; no edit mode and no save button (see `interfaces/desktop/DESKTOP.md`)
 - Ticking a checkbox saves immediately, as its own version
 - Every entry has a version number, and each edit declares the version it started from
 - If that version is still current, the edit is accepted; otherwise, three-way merge with diff-match-patch (the base is rebuilt from version history), and if the merge fails, return a conflict with both versions for the client to resolve
@@ -151,9 +161,11 @@ We are going to create a next-generation version.
 ### Backups (proposed, undecided)
 - Current setup: every 4 hours, `mongodump` is tarred and uploaded to S3 as `nh_<day-of-month>.tar.gz`, plus Time Machine
 - Gaps in the current setup: files (`static/data`) aren't in the S3 copy; the day-of-month key keeps only about a month of history (unless bucket versioning is on); encryption is S3's default, with AWS-held keys; script output is discarded, so failures are silent
-- Keep Time Machine as the fast local restore; it covers everything, including files
+- Backup routine (decided 2026-12-16, not built yet): runs periodically and writes a compressed `mongodump` to `data/backup/`, rotating old dumps, so Time Machine and the S3 backup both pick it up
+- Exclude `data/mongo` and `data/mongot` from Time Machine and any cloud sync: live database files copy badly, and the dump is the backup
+- Keep Time Machine as the fast local restore; it covers `data/backup` and `data/files`
 - Replace the tarball upload with restic to S3: encrypted on the laptop before upload, incremental with no duplicate data, and snapshots with a retention policy (e.g. 30 daily, 12 weekly, and all monthly)
-- Back up a fresh `mongodump` and the file storage root; skip the `mongot` indexes, which are rebuildable
+- Back up `data/backup` and `data/files`; skip `data/mongot`, which is rebuildable
 - Alert when the last successful snapshot is more than a day old (e.g. an email to the to-do address)
 - Periodically run `restic check` and test-restore into a scratch database
 - Key safety: more than one restic key (`restic key add`), one in the password manager and one on paper; do one restore from another machine using only the paper key
@@ -166,12 +178,13 @@ We are going to create a next-generation version.
 Every interface is a client of the same API, with its own token (see Authentication).
 
 ### Web app (laptop)
+- In progress as `interfaces/desktop/` (plain JS, no build step), against the stub
 - A Notes-style layout: a sidebar plus a main pane
 - The sidebar shows either recents or search results, each with a preview
 - Pinned entries stay at the top in recents mode
 - The main pane shows the current entry: markdown editor, PDF and image viewer, and audio player
 - The main pane can expand to show edit history
-- Saving with ⌘S or by switching context; details in `DESKTOP.md`
+- Saving with ⌘S or by switching context; details in `interfaces/desktop/DESKTOP.md`
 - Served locally alongside the API (the API itself stays pure JSON); the server is local, so the app is effectively always online
 - The editor needs a conflict view for when a save comes back as a conflict
 
@@ -184,8 +197,8 @@ Every interface is a client of the same API, with its own token (see Authenticat
 
 ### Watch app
 - Capture only: start recording quickly, and after stopping, choose what the recording is
-- Use cases: piano ideas, meetings, direct entries and thoughts, and to-dos for the email to-do address
-- The choice sets the entry type, which drives the worker: piano (no transcription), meeting (long audio, possibly speaker separation), entry (transcribe and tag), and to-do (transcribe and email)
+- Use cases: music ideas, conversations, self-talk, Teo snippets, and to-dos for the email to-do address
+- The choice sets the entry type, which drives the workers: music (no transcription), conversation (long audio, possibly speaker separation), self-talk and Teo (transcribe and tag), and to-do (transcribe and email); with no choice, a spoken tag or a worker guess sets it, as for Voice Memos
 - Recordings carry location and are queued on the watch until the server is reachable
 - Likely a small custom watch app (record, stop, pick a type, upload in the background); undecided vs built-in Voice Memos or Shortcuts
 - No watch yet (possibly an Ultra); the Digital Crown can't be reassigned, so quick launch is a complication or the Ultra's Action button
@@ -193,19 +206,30 @@ Every interface is a client of the same API, with its own token (see Authenticat
 - Voice commands recorded on the watch are processed later, with no confirmation screen; options: apply automatically (version history makes undo easy), queue the proposal for confirmation on the phone or web, or confirm via notification
 
 ### Voice Memos (interim, until a watch exists)
-- Reads recordings synced to the Mac (`~/Library/Group Containers/group.com.apple.VoiceMemos.shared/Recordings/`, `.m4a` files plus `CloudRecordings.db`)
-- The Voice Memos folder sets the entry type (Piano, Meeting, Entry, or To-do), and moving a memo into a folder is the "done" signal; folder storage in the database is unverified, with a title prefix as the fallback
+- Recorded on iOS, read on the Mac from the iCloud-synced recordings (`~/Library/Group Containers/group.com.apple.VoiceMemos.shared/Recordings/`, `.m4a` files plus `CloudRecordings.db`); the path and the database schema are unverified
+- Kinds of recording: music doodles, self-talk, Teo snippets, and conversations with several people
+- Filing memos into Voice Memos folders is rejected: too much friction for spontaneous recordings
+- An optional spoken tag at the start or end ("tag: Teo"); there isn't always a chance to say one, for example when recording Teo
+- The interface uploads only the original audio
+- A separate local worker (the first "smart" client) transcribes it (Parakeet or Whisper) and applies a spoken tag if it finds one; otherwise it guesses (music or speech, how many speakers, maybe Teo by voice, which drifts as a child's voice changes) and marks the guess unconfirmed
+- Guesses are confirmed in an inbox in the desktop app
+- The worker comes after the core, which first needs audio attachments, transcript and tag fields, an unconfirmed state, and a query for unprocessed entries
 - iOS 18+ embeds its own transcript in the `.m4a` (a `tsrp` atom, JSON); a bonus, but transcription still runs locally
 - Needs Full Disk Access; the format is undocumented and may break with OS updates; close Voice Memos while reading the database
 - Alternative: a share-sheet Shortcut that uploads directly (needs the server reachable, with no offline queue)
 
 ### reMarkable
-- Ingestion only: the existing connector (SSH over USB, pulls the "Quick sheets" notebook as PDF), ported to the new API
+- Ingestion only: `interfaces/remarkable/` (SSH over USB, pulls the "Quick sheets" notebook as PDF, one entry per page); tested against the stub
 - Pages go through handwriting OCR
 
 ### Email
-- Ingestion only: the existing Fastmail connector (IMAP, unread mail plus attachments), ported to the new API
-- Outgoing: the worker emails to-dos to the to-do address
+- Ingestion only: `interfaces/email/` (Fastmail over IMAP, unread mail plus attachments, sender must pass SPF, DKIM, and DMARC); tested against the stub
+- Outgoing: a worker emails to-dos to the to-do address
+
+### Notes.app (interim, until the iOS app)
+- Ingestion only: `interfaces/notes/` posts notes from the "Notes" folder once they are 14 days old, then deletes them (to Recently Deleted)
+- Skips "New Note" and notes whose titles start with "PIN"; keeps a note whose attachments it can't upload
+- Listing checked on the Mac with `--dry-run`; real posting and deleting not run yet
 
 ### Assistant (chat)
 - An AI assistant over the journal for queries simple and complex: "what's unchecked on my grocery list?" or "summarize all my entries about that new project and email Sue"
@@ -237,8 +261,8 @@ Every interface is a client of the same API, with its own token (see Authenticat
 ### Open questions
 - How are voice commands recorded on the watch confirmed (see Watch app)?
 - Does web chat send email to other people, or does that stay on iPhone and Siri?
-- "entry" is both the record and one of its types; rename the type (e.g. "thought" or "note")?
 - Does a to-do memo also stay as an entry, or is it only emailed?
+- Conversations with several people: transcribe them, store only the audio, or skip them?
 
 ## First steps
 
