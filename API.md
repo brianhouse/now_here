@@ -3,37 +3,37 @@
 A first pass at scoping the core API endpoints. The decisions behind them are in `CLAUDE.md`. The assistant (sessions, proposals, and voice commands) is an interface with its own endpoints, described there.
 
 ## Conventions
+- All paths are under `/api`
 - JSON in and out, except file uploads (multipart) and file downloads
 - Ids are Mongo ObjectIds as hex strings; clients may generate them
 - Times are ISO 8601 in UTC, with the original UTC offset alongside
 - Every request carries `Authorization: Bearer <token>` (or the web app's session cookie)
-- Scopes: `read` (read-only), `capture` (create entries and attachments, nothing else), and `write` (everything, including read and capture); a token can hold more than one
+- Scopes: `read` (read-only), `capture` (create entries and attachments, nothing else), `process` (find unprocessed entries and write worker results, nothing else), and `write` (everything, including the other three); a token can hold more than one
 - Each endpoint below names the scope it needs
 - Lists use cursor pagination: `cursor` and `limit` in, `items` and `next_cursor` out
 - Errors: `{"error": "<code>", "detail": "<message>"}` with a matching HTTP status
-- A content edit that loses a race returns `409` with the merge result, or both versions if the merge failed
+- A content edit based on an old version is merged and returns `200` with `merged: true`; if the merge fails, it returns `409` with both versions
 
 ## Entries
-- `GET /entries` (read): recent entries as summaries, pinned first; params `cursor`, `limit`, and `pinned_first`
+- `GET /entries` (read): recent entries as summaries, without the pinned ones (see Pins); params `cursor` and `limit`
 - `GET /entries/search` (read): search, returning summaries with snippets and scores
   - `q`; quoted phrases in it match exactly
   - `mode` is optional: `hybrid` by default, or `keyword` or `semantic` as an override (for the assistant and debugging)
   - if embeddings are unavailable (Ollama down), falls back to keyword and says so in the response
   - filters: `from`, `to`, `place` or `near` (lat, lon, and radius), `tags`, `type`, `source`, and `has_attachments`
-- `GET /entries/{id}` (read): the full entry: content, metadata, attachments, links, backlinks, version, and processing status
+- `GET /entries/{id}` (read): the full entry: content, metadata, attachments, links, backlinks, version number, and processing status; no version history
   - processing status is one of `queued`, `running`, `done`, or `failed`; on failure it names the step and the error, e.g. `{"status": "failed", "step": "transcribe", "error": "..."}`
 - `GET /entries/{id}/similar` (read): entries closest by meaning
 - `POST /entries` (capture): create; JSON, or multipart to include attachments in the same call
   - body: `id` (optional, client-generated), `content`, `tags`, `type`, `time`, `offset`, `location`, `source`, and `source_id`
-  - idempotent on `id` and on `source` plus `source_id`, so retries and connector re-runs never duplicate
+  - `source` names the interface: `desktop`, `mobile`, `vms`, `email`, `notes`, or `remarkable`
+  - idempotent on `id` and, when there is a `source_id`, on `source` plus `source_id`, so retries and connector re-runs never duplicate
 - `PUT /entries/{id}/content` (write): replace content; body `content` and `base_version`; returns `200` or `409`
 - `PATCH /entries/{id}` (write): metadata only (`pinned`, `tags`, `location`, `time`, and `type`); last write wins, no version entry
-- `POST /entries/{id}/append` (write): append text; creates a version
-- `POST /entries/{id}/checklist` (write): set checklist item N checked or unchecked; creates a version
 - `DELETE /entries/{id}` (write): soft delete
 - `POST /entries/{id}/restore` (write): undo a soft delete
 - `GET /trash` (read): soft-deleted entries
-- `GET /entries/{id}/history` (read): versions, newest first, paginated
+- `GET /entries/{id}/history` (read): versions, newest first, paginated; the only route that returns history
 - `POST /entries/{id}/reprocess` (write): re-run processing; a failed entry resumes from the step that failed
 
 ## Attachments
@@ -41,6 +41,33 @@ A first pass at scoping the core API endpoints. The decisions behind them are in
 - `GET /attachments/{id}` (read): the original file, with HTTP range support
 - `GET /attachments/{id}/thumbnail` (read): the thumbnail (images and PDF first pages)
 - `DELETE /entries/{id}/attachments/{attachment_id}` (write): remove an attachment
+
+## Streams
+- `GET /stream` (read): full entries in time order, each with `matched` (the tags that pulled it in), plus `total` and `stream_tags`
+  - what to show: `like` (an entry id, for its smart stream), `tags` (comma-separated; with `like`, the tags still switched on), or `q` (a search); with none of these, every entry
+  - filters within the stream: `start`, `end`, `place`, and `text`
+  - membership rules are in `interfaces/desktop/DESKTOP.md`
+
+## Pins
+- `GET /pinned` (read): pinned entries and pinned searches in order, each with its pin id
+- `POST /pinned-searches` (write): pin a search; body `q`
+- `PUT /pins/order` (write): reorder; body `ids` (pin ids)
+- `DELETE /pins/{id}` (write): unpin an entry or a search
+- An entry is pinned with `PATCH /entries/{id}`
+
+## Workers (proposed 2026-12-25)
+- A worker's token holds `read` plus `process`
+- `GET /unprocessed` (process): queued entries untouched for about a minute, oldest first, each with its work `stamp`, `source`, and attachments, which tell the worker what steps to run (OCR only for PDFs with source `remarkable`)
+- `PUT /attachments/{id}/text` (process): save an attachment's text; body `kind` (`ocr`, `transcript`, or `extracted`), `text`, `model`, and `segments` (timestamps, for audio)
+  - `extracted` text (already inside a PDF) stays on the attachment only
+  - for `ocr` and `transcript`, the first time, the API also adds the text to the end of the entry's content, or makes it the content if the entry is empty; this creates a version; OCR text goes in between `<ocr>` and `</ocr>` lines, and also adds the `ocr` tag and sets the entry's format to markdown
+  - later calls replace only the text on the attachment, never the content; empty text adds nothing
+  - needs no stamp, because the result depends only on the file
+- `PATCH /entries/{id}/derived` (process): write the other results; never touches content
+  - body: `stamp`, plus any of `status` (with the step and error on failure), attachment metadata from EXIF, auto `tags`, a guessed `type` (stored as unconfirmed), and `embedding` (with the model name)
+  - returns `409` if the stamp is old; the result is discarded and the entry stays queued
+- `PUT /attachments/{id}/thumbnail` (process): upload a thumbnail
+- A guessed type is confirmed or corrected with `PATCH /entries/{id}`
 
 ## Sync
 - `GET /changes` (read): everything changed since `since` (a change counter): new and edited entries, metadata changes, worker results, processing status changes, and soft deletes; returns the changes plus the new counter
@@ -62,7 +89,3 @@ A first pass at scoping the core API endpoints. The decisions behind them are in
 
 ## System
 - `GET /status` (read): health: worker queue size, failed jobs, loaded models, and last backup
-
-## Open questions
-- Does `POST /entries/{id}/checklist` address items by index, by text, or both? (Index is simplest; text survives edits.)
-- Does the full entry include version history inline, or only via `/history`? (Proposed: only via `/history`.)

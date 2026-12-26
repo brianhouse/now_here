@@ -11,7 +11,7 @@ We are going to create a next-generation version.
 - shed the interface layer so that it is a pure json api that retrieves entries
 - the old "connectors" become interfaces: separate clients of the API (reMarkable, Email, and Notes exist, tested against the stub), and the primary front end will become an app
 - we are going to upgrade the mongo version so that we can use vector search / embeddings / free-text queries (also with improved ability to search by time and location)
-- in addition to text, the image and PDF end points will be improved (with OCR for PDFs), and an audio end point added geared toward Voice Memos on iOS and WatchOS.
+- in addition to text, the image and PDF end points will be improved (with OCR for reMarkable PDFs), and an audio end point added geared toward Voice Memos on iOS and WatchOS.
 - text (and OCR'd) entries should use markdown (or an enhanced markdown that includes the ability to have checkboxes)
 
 
@@ -24,9 +24,10 @@ We are going to create a next-generation version.
 - Network access (e.g. Tailscale) is out of scope for now; the API comes first
 
 ### Data and migration
-- All existing entries migrate as-is, with no content conversion
+- All existing entries migrate as-is, with no content conversion; the one later change is OCR text added to old reMarkable pages (see Text from attachments)
 - Migration must preserve entry ids so existing internal links resolve
 - Markdown is a display concern for new entries, not a backend transformation; each entry has a format flag, so migrated entries keep rendering as preformatted plain text
+- Everything new is markdown, including text from interfaces; a migrated reMarkable page switches to markdown when OCR text is added, even if it already has typed text (decided 2026-12-26)
 - Timestamps are currently naive local time stored as if UTC; the new system needs real timezone handling (at least a UTC offset per entry) so entry times line up with photo and voice-memo times, and migrated entries assume a default timezone
 
 ### Entries
@@ -52,21 +53,22 @@ We are going to create a next-generation version.
 - The list endpoint returns lightweight summaries (id, time, preview text, tags, attachment types, thumbnail, and pinned), not full content, embeddings, or history
 - Cursor-based pagination by time and id, so the list stays stable as new entries arrive
 - Search results include snippets: highlighted matches from full-text search; vector-only matches fall back to the opening lines
-- Pinning is a field (a pinned timestamp, for ordering); pinned entries come first in recents
+- Pins are one ordered list of entries and searches that can be reordered by hand; recents leave out pinned entries, and clients show the pins above them (decided 2026-12-25)
 - Metadata changes (pin, tags, and location) are separate from content edits: no version check, last write wins, and no history entry
 - Thumbnails (images and PDF first pages) are derivatives made by the worker
 - Attachments are served with HTTP range support so audio can seek and stream (Starlette's `FileResponse` does this)
-- Edit history is paginated, newest first
+- Edit history is paginated, newest first, and only `/entries/{id}/history` returns it (decided 2026-12-25)
 - Clients learn about worker results (tags, transcripts, and OCR) and edits from other devices by polling "changes since"
 - Entries have a type, which routes them through the workers: text, plus for audio music, self-talk, Teo, conversation, or to-do; an audio type comes from a spoken tag or a confirmed worker guess (see Voice Memos)
-- Each entry stores its source id (Voice Memo id, email Message-ID, or reMarkable page id) as an opaque string, in its source's own format; a unique index on source plus source id means re-running a connector or retrying an upload never duplicates, and ids from different sources can't clash
+- Each entry has a `source` that names the interface it came in through: `desktop` (the web app), `mobile` (the iOS app), `vms` (Voice Memos), `email`, `notes`, or `remarkable` (decided 2026-12-26)
+- Each entry stores its source id (Voice Memo id, email Message-ID, or reMarkable page id) as an opaque string, in its source's own format; a unique index on source plus source id (only for entries that have a source id) means re-running a connector or retrying an upload never duplicates, and ids from different sources can't clash
 - Clients supply capture time with its UTC offset; the API uses that, not ingest time
 - The worker can send email (SMTP settings in config), for to-dos
 - Long audio (meetings) is transcribed in chunks
 - Search filters by time range, place, tags, type, source, and whether an entry has attachments, plus "entries similar to this one"
 - Search defaults to hybrid (keyword plus meaning); quoted phrases match exactly; mode is an optional override; if embeddings are unavailable, it falls back to keyword and says so
 - Attachments can be added to and removed from an existing entry, and fetched with their thumbnails; the request size limit allows hour-long audio (about 60 MB)
-- Server-side content operations (append text, and toggle checklist item N) for clients that can't send the whole entry; each creates a version and is conflict-checked
+- Every content change is a full content edit; the API has no append or checklist operations for now, since no client needs them (decided 2026-12-25)
 - Checklists use GitHub-flavored task lists (`- [ ]` and `- [x]`), so the server can parse them reliably
 - Trash: list soft-deleted entries and restore one
 - Tags: list with counts (for autocomplete and a tag cloud), and rename or merge
@@ -80,9 +82,9 @@ We are going to create a next-generation version.
 - Nothing is exposed beyond localhost yet, but token auth is built in from the start, so nothing changes when it goes on the network
 - One token per interface (web app, iPhone, watch, each connector, and each Shortcut), stored hashed, sent as `Authorization: Bearer`, and individually revocable
 - The token names the interface, which also records which device made each edit
-- Three scopes: `read` (read-only), `capture` (create entries and attachments, nothing else), and `write` (everything); a token can hold more than one
-- `capture` for the watch and connectors, so a leaked token can add junk but can't edit or delete; `write` for the web and iOS apps; `read` plus `capture` for the assistant (it can save an answer as a new entry, but never edits)
-- If watch voice commands ever apply automatically, the assistant gets a narrow extra permission for append and checklist only
+- Four scopes: `read` (read-only), `capture` (create entries and attachments, nothing else), `process` (find unprocessed entries and write worker results, nothing else; proposed 2026-12-25), and `write` (everything); a token can hold more than one
+- `capture` for the watch and connectors, so a leaked token can add junk but can't edit or delete; `write` for the web and iOS apps; `read` plus `capture` for the assistant (it can save an answer as a new entry, but never edits); `read` plus `process` for workers
+- If watch voice commands ever apply automatically, the assistant needs a narrow extra permission; append and checklist routes could come back for that, so it never gets full `write`
 - Email ingestion checks that the sender passed SPF, DKIM, and DMARC (Fastmail's `Authentication-Results` header), not just the From address, which is easy to forge
 - The web app takes a token once and holds it in an HttpOnly session cookie, via a login endpoint that exchanges the token for the cookie
 - Tokens are created and revoked with a CLI script, not through the API
@@ -100,14 +102,15 @@ We are going to create a next-generation version.
 - Candidates: Parakeet TDT v3 via `sherpa-onnx` (more accurate in English, faster, fewer hallucinations in silence, 25 languages, hotwords untested) or Whisper (99 languages, initial prompt for names and jargon); choose by testing on real memos
 - Four processes: API, worker, Ollama, and Mongo (with `mongot`)
 - `mongot` is Linux only (confirmed in MongoDB's docs), so `mongod` and `mongot` both run in containers under OrbStack (decided 2026-12-16); the new Mongo uses host port 27018, beside the old one on 27017
-- To verify: whether `mongot` needs a replica set (a single node is fine)
+- `mongot` needs `mongod` to run as a replica set, on MongoDB 8.3 or later (confirmed in MongoDB's docs, 2026-12-25); one node is enough, and transactions need a replica set too
 - Ollama and the workers run natively, because containers on a Mac get no GPU; workers talk only to the API
 - Core setup: `db.py` holds the client and an `ensure_indexes()` that a FastAPI lifespan calls at startup; indexes are unique `source` plus `source_id`, 2dsphere on `location`, time, and tags
+- The `source` plus `source_id` index is partial: it covers only entries that have a `source_id`. A plain unique index would reject the second desktop entry, because Mongo indexes a missing field as null (proposed 2026-12-25)
 
 ### Files
 - Text and metadata live in Mongo; originals (images, PDFs, and audio) live on disk
 - Originals are stored untouched (HEIC, m4a, and PDF as uploaded — the current PNG conversion drops EXIF), with derivatives generated alongside
-- Derived text (OCR and transcripts) and embeddings are stored on the entry so they're searchable; the files remain the source and can be reprocessed
+- Derived text (OCR and transcripts) is stored on its attachment, and OCR text is also added to the entry's content (see Text from attachments); embeddings are stored on the entry; the files remain the source and can be reprocessed
 - An entry can have multiple attachments, each with its own id, type, and filename
 - All data lives in one gitignored `data/` folder in the repo root (decided 2026-12-16):
   - `data/mongo`: the `mongod` database files, bind-mounted into the container
@@ -122,18 +125,47 @@ We are going to create a next-generation version.
 ### Processing pipeline
 - The API saves the entry immediately and marks it queued; workers do the slow work
 - Workers are separate local clients of the API, not part of the core: they talk only to the API, never to Mongo
-- Worker steps: PDF text extraction (PyMuPDF), OCR for scans and handwriting (Ollama vision model), transcription, embedding, and tagging
+- Worker steps: PDF text extraction (PyMuPDF), OCR for reMarkable PDFs only (Ollama vision model), transcription, embedding, and tagging
 - Workers find work through an API query for unprocessed entries; no job queue (no Celery, Redis, or Mongo queue)
 - A worker processes an entry only once it has been untouched for about a minute
-- Workers write only derived fields, never content, through the API, and their writes are conditional on the entry version it read; stale results are discarded and the entry is reprocessed
+- Workers send only results, never an edit of the content, through the API; the API itself adds OCR text to the content (see Text from attachments)
+- Tags, embeddings, and other results about the entry are conditional on its work stamp; stale results are discarded and the entry is reprocessed
+- The work stamp is separate from the version number: it changes on a content edit, when an attachment is added or removed, and on a reprocess. The version alone misses attachment changes. Adding OCR text doesn't change it, so that an entry doesn't requeue itself (proposed 2026-12-25)
 - Each vector stores the name of the model that made it, so a model change means a clean re-embed
 - Transcripts keep timestamps
-- Voice commands (append, edit, and check off) are interpreted by the assistant, not the worker: the worker transcribes a command-type recording and hands it to the assistant, which turns it into a proposal
+- Voice commands (append, edit, and check off) are interpreted by the assistant, not the worker: the worker transcribes a command-type recording and hands it to the assistant, which turns it into a proposal (a full content edit)
+
+### Text from attachments
+- OCR runs only on PDFs from the reMarkable interface (source `remarkable`); photos, other images, and other PDFs get none, and neither do pages emailed from the reMarkable, which keep source `email`, at least for now (decided 2026-12-25)
+- Migrated reMarkable pages get the full treatment too: OCR text in the content, the markers, and the `ocr` tag (decided 2026-12-25)
+- If the entry has no text, the OCR text becomes its content; if it has text, the OCR text is added to the end (decided 2026-12-25)
+- An entry gets the tag `ocr` when OCR text is added to it (decided 2026-12-25)
+- In the content, OCR text sits between `<ocr>` and `</ocr>` (decided 2026-12-25)
+- The rest of this section is proposed (2026-12-25):
+  - The worker sends the text to the attachment, and the API adds it to the content, so a worker's token can't edit or replace content
+  - The addition is a normal version, recorded under the worker's name
+  - The API adds the tag in the same write as the text, as a manual tag, not an auto-generated one: regenerating tags doesn't drop it, and once removed by hand it doesn't come back
+  - Each marker has its own line, with a blank line before and after it, or the markdown inside doesn't render
+  - The markers are only for display: they can be edited or deleted like other text, and the attachment records whether its text was added
+  - Previews, snippets, and embeddings skip the markers; otherwise a reMarkable page would show `<ocr>` as its first line in the sidebar
+  - The desktop app must draw the block (hide the markers, and show a border and a small "OCR" label); today it shows the markers as plain text
+  - The `ocr` tag doesn't count toward smart streams or tag suggestions, so it can't pull unrelated entries together; searching for it still works
+  - Each attachment's text is added only once. A retry or a re-run with a better model updates only the text on the attachment, so it never repeats text, overwrites edits, or brings back text that was deleted
+  - The worker skips attachments that already have text, except on a reprocess
+  - The worker joins the pages of a PDF in order, and handles several attachments in order; it stops at the first failure, so the order holds after a retry
+  - A page with no text adds nothing
+  - If the entry is being edited at that moment, the save merges as usual. When the edit started from an empty entry, the API puts a blank line between the two texts, because the plain merge joins them with no space
+  - Audio transcripts follow the same rule; timestamps stay on the attachment
+  - Text that is already inside a PDF (extracted, not OCR) stays on the attachment, so a long document doesn't fill the entry; it is searchable there
+  - Text in photos and in scanned PDFs with no text inside is not searchable
+  - Once the text is in the content, search and embeddings use only the content, and the desktop app hides the attachment's "text" section
 
 ### Tagging
 - Hybrid: candidate tags come from similar entries (vector search), and a local LLM picks from them, rarely adding new ones
 - Evaluate against existing hand tags (hide them and see what's recovered) before settling on an approach
-- Source markers (`_remarkable`, `_notes_app`, and `_email`) move to a `source` field
+- Source markers (`_remarkable`, `_notes_app`, and `_email`) move to the `source` field as `remarkable`, `notes`, and `email`; migrated entries with no marker get `desktop` (proposed 2026-12-26)
+- Old reMarkable pages are entries with the `_remarkable` tag and a stored PDF. The old email connector gave emailed ones both `_remarkable` and `_email`; those get source `email`, so they get no OCR, like new ones (proposed 2026-12-25)
+- When a page switches to markdown, its typed text is stored unchanged and keeps its line breaks (the app's renderer has `breaks` on), but extra spaces collapse, and characters like `#`, `*`, or a four-space indent can display as formatting
 - `date:` and `place:` facets are input shorthand, not tags, and are only needed for typed or spoken input
 
 ### Location
@@ -148,12 +180,13 @@ We are going to create a next-generation version.
 
 ### Editing and sync
 - Saving: ⌘S, or switching context (another entry, another stream, or leaving the page); each save is a version; no edit mode and no save button (see `interfaces/desktop/DESKTOP.md`)
-- Ticking a checkbox saves immediately, as its own version
+- Ticking a checkbox saves immediately, as its own version, through a normal content edit; the desktop app still uses the stub's checklist route, and changes when it switches to the core (decided 2026-12-25)
 - Every entry has a version number, and each edit declares the version it started from
 - If that version is still current, the edit is accepted; otherwise, three-way merge with diff-match-patch (the base is rebuilt from version history), and if the merge fails, return a conflict with both versions for the client to resolve
 - No CRDTs
 - Clients generate ObjectIds, so entries created offline have ids immediately and retried uploads don't duplicate
 - A "changes since" endpoint, driven by a change counter that only goes up
+- Each write saves the entry and raises the counter in one transaction, so overlapping saves can't make a client skip an entry (proposed 2026-12-25)
 - Soft deletes, which also makes deletes undoable
 - The Notes replacement is an offline-first client of the same API (local store plus a queue of pending edits); entries arrive immediately, so the two-week wait goes away
 
@@ -239,7 +272,7 @@ Every interface is a client of the same API, with its own token (see Authenticat
 - Owns sessions, proposals, and voice-command interpretation (for live requests and for recordings the worker hands over); the core API never depends on it, so if Ollama is down only the assistant fails
 - The web and iOS apps get a chat panel on its endpoints; an MCP server over the core API is an optional extra (LM Studio, for one, can use it as a ready-made local chat window)
 - Checklists are parsed from the markdown directly (no LLM needed for that); the LLM works out intent and phrases replies
-- Proposals: anything that edits or sends is prepared as the exact core-API request (e.g. tick checklist item 3 in Groceries, based on version 12), stored by the assistant with an expiry
+- Proposals: anything that edits or sends is prepared as the exact core-API request (e.g. the content of Groceries with item 3 ticked, based on version 12), stored by the assistant with an expiry
 - The confirming client (iOS app, web app, or Siri via the iOS app) sends that request itself with its own `write` token; a stale proposal fails as a `409` conflict
 - The approval shows exactly what will change or leave the system; sends are proposals too (a handoff to Apple Mail, or an email request)
 - Conversations need context ("that new project"), so chat sessions keep history, possibly stored
@@ -259,10 +292,23 @@ Every interface is a client of the same API, with its own token (see Authenticat
 - Siri won't wait long (exact limit unknown), and summarizing many entries locally can take a minute; fallback: "I'll put it in your journal" or "I'll email you"
 
 ### Open questions
+- What `source` do watch recordings and entries saved by the assistant get? (Decide when they are built.)
 - How are voice commands recorded on the watch confirmed (see Watch app)?
 - Does web chat send email to other people, or does that stay on iPhone and Siri?
 - Does a to-do memo also stay as an entry, or is it only emailed?
 - Conversations with several people: transcribe them, store only the audio, or skip them?
+
+## Core API build order (proposed 2026-12-25)
+
+The core replaces the stub and keeps its routes, so the desktop app and the interfaces need few changes.
+
+1. Containers, `db.py`, config, and the token script
+2. Entries: create, edit, merge, history, trash, and `/changes`
+3. Attachments, with range support for audio
+4. Recents, pins, tags, places, streams, and keyword search; the desktop app can switch from the stub here
+5. Worker endpoints: find unprocessed entries, and write transcripts, tags, and vectors
+6. Backup routine, then migration of the old entries
+7. Search by meaning, which needs vectors from a worker first
 
 ## First steps
 
