@@ -81,9 +81,9 @@ We are going to create a next-generation version.
 ### Authentication (proposed)
 - Nothing is exposed beyond localhost yet, but token auth is built in from the start, so nothing changes when it goes on the network
 - One token per interface (web app, iPhone, watch, each connector, and each Shortcut), stored hashed, sent as `Authorization: Bearer`, and individually revocable
-- The token names the interface, which also records which device made each edit
+- The token names the interface, and each version in the history records the name of the token that made it (decided 2026-12-25)
 - Four scopes: `read` (read-only), `capture` (create entries and attachments, nothing else), `process` (find unprocessed entries and write worker results, nothing else; proposed 2026-12-25), and `write` (everything); a token can hold more than one
-- `capture` for the watch and connectors, so a leaked token can add junk but can't edit or delete; `write` for the web and iOS apps; `read` plus `capture` for the assistant (it can save an answer as a new entry, but never edits); `read` plus `process` for workers
+- `capture` for the watch and connectors, so a leaked token can add junk but can't read, edit, or delete (creating an entry returns only its id and attachments to a `capture` token; decided 2026-12-25); `write` for the web and iOS apps; `read` plus `capture` for the assistant (it can save an answer as a new entry, but never edits); `read` plus `process` for workers
 - If watch voice commands ever apply automatically, the assistant needs a narrow extra permission; append and checklist routes could come back for that, so it never gets full `write`
 - Email ingestion checks that the sender passed SPF, DKIM, and DMARC (Fastmail's `Authentication-Results` header), not just the From address, which is easy to forge
 - The web app takes a token once and holds it in an HttpOnly session cookie, via a login endpoint that exchanges the token for the cookie
@@ -302,8 +302,8 @@ Every interface is a client of the same API, with its own token (see Authenticat
 
 The core replaces the stub and keeps its routes, so the desktop app and the interfaces need few changes.
 
-1. Containers, `db.py`, config, and the token script
-2. Entries: create, edit, merge, history, trash, and `/changes`
+1. Containers, `db.py`, config, and the token script (done 2026-12-25)
+2. Entries: create, edit, merge, history, trash, and `/changes` (done 2026-12-25)
 3. Attachments, with range support for audio
 4. Recents, pins, tags, places, streams, and keyword search; the desktop app can switch from the stub here
 5. Worker endpoints: find unprocessed entries, and write transcripts, tags, and vectors

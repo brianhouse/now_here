@@ -1,0 +1,206 @@
+from datetime import datetime, timezone
+
+from bson import ObjectId
+from pymongo import DESCENDING, ReturnDocument
+
+from db import client, db
+from text import links, merge, preview, reverse_patch, rewind
+
+
+class NotFound(Exception):
+    pass
+
+
+class Conflict(Exception):
+    def __init__(self, current, yours):
+        self.current = current
+        self.yours = yours
+
+
+def now():
+    return datetime.now(timezone.utc).replace(microsecond=0)
+
+
+def tag_names(tags):
+    return list(dict.fromkeys(t.strip().lower() for t in tags if t.strip()))
+
+
+def point(location):
+    return location and {
+        'type': 'Point', 'coordinates': [location['lon'], location['lat']],
+        'accuracy': location['accuracy']}
+
+
+async def transact(change):
+    async with client.start_session() as session:
+        return await session.with_transaction(change)
+
+
+async def get(entry_id, session=None):
+    entry = await db.entries.find_one({'_id': ObjectId(entry_id)},
+                                      session=session)
+    if not entry:
+        raise NotFound(entry_id)
+    return entry
+
+
+async def save(entry, session, **fields):
+    counter = await db.counters.find_one_and_update(
+        {'_id': 'changes'}, {'$inc': {'n': 1}}, session=session,
+        return_document=ReturnDocument.AFTER)
+    entry |= fields | {'change': counter['n']}
+    await db.entries.replace_one({'_id': entry['_id']}, entry, upsert=True,
+                                 session=session)
+    return entry
+
+
+async def save_version(entry, content, author, session):
+    version = entry['version'] + 1
+    await db.versions.insert_one({
+        'entry': entry['_id'], 'version': version, 'time': now(),
+        'author': author, 'patch': reverse_patch(entry['content'], content)
+    }, session=session)
+    return await save(entry, session, content=content, version=version,
+                      links=[ObjectId(i) for i in links(content)],
+                      status={'state': 'queued'})
+
+
+async def versions(entry, oldest, session=None):
+    found = db.versions.find({
+        'entry': entry['_id'],
+        'version': {'$gte': oldest, '$lte': entry['version']}
+    }, session=session).sort('version', DESCENDING)
+    content, items = entry['content'], []
+    async for v in found:
+        items.append({'version': v['version'], 'time': v['time'],
+                      'author': v['author'], 'content': content})
+        content = rewind(content, v['patch'])
+    return items
+
+
+async def create(data, author):
+    entry_id = ObjectId(data['id'])
+
+    async def change(session):
+        same = [{'_id': entry_id}]
+        if data['source_id']:
+            same.append({'source': data['source'],
+                         'source_id': data['source_id']})
+        if existing := await db.entries.find_one({'$or': same},
+                                                 session=session):
+            return existing, False
+        entry = {
+            '_id': entry_id, 'content': '', 'format': 'markdown',
+            'tags': [{'name': t, 'auto': False}
+                     for t in tag_names(data['tags'])],
+            'type': data['type'], 'time': data['time'] or now(),
+            'offset': data['offset'], 'location': point(data['location']),
+            'source': data['source'], 'source_id': data['source_id'],
+            'attachments': [], 'version': 0, 'deleted': None}
+        return await save_version(entry, data['content'], author,
+                                  session), True
+    return await transact(change)
+
+
+async def update_content(entry_id, content, base_version, author):
+    async def change(session):
+        entry = await get(entry_id, session)
+        text, merged = content, False
+        if content != entry['content'] and base_version != entry['version']:
+            base = (await versions(entry, base_version, session))[-1:]
+            if not base or base[0]['version'] != base_version:
+                raise Conflict(entry, content)
+            text = merge(base[0]['content'], content, entry['content'])
+            merged = True
+            if text is None:
+                raise Conflict(entry, content)
+        if text != entry['content']:
+            entry = await save_version(entry, text, author, session)
+        return entry, merged
+    return await transact(change)
+
+
+async def update_meta(entry_id, data):
+    async def change(session):
+        entry = await get(entry_id, session)
+        fields = dict(data)
+        if 'tags' in data:
+            names = tag_names(data['tags'])
+            fields['tags'] = [{'name': t, 'auto': False} for t in names] + [
+                t for t in entry['tags']
+                if t['auto'] and t['name'] not in names]
+        if 'location' in data:
+            fields['location'] = point(data['location'])
+        return await save(entry, session, **fields)
+    return await transact(change)
+
+
+async def set_deleted(entry_id, deleted):
+    async def change(session):
+        entry = await get(entry_id, session)
+        if bool(entry['deleted']) == deleted:
+            return entry
+        return await save(entry, session, deleted=now() if deleted else None)
+    return await transact(change)
+
+
+async def history(entry_id, cursor, limit):
+    entry = await get(entry_id)
+    newest = min(cursor - 1 if cursor else entry['version'], entry['version'])
+    oldest = max(newest - limit + 1, 1)
+    items = await versions(entry, oldest)
+    return {'items': [v for v in items if v['version'] <= newest],
+            'next_cursor': oldest if oldest > 1 else None}
+
+
+async def trash(cursor, limit):
+    query = {'deleted': {'$ne': None}}
+    if cursor:
+        when, entry_id = cursor.split('|')
+        when = datetime.fromisoformat(when)
+        query = {'$or': [{'deleted': {'$lt': when, '$ne': None}},
+                         {'deleted': when, '_id': {'$lt': ObjectId(entry_id)}}
+                         ]}
+    found = await db.entries.find(query).sort(
+        [('deleted', DESCENDING), ('_id', DESCENDING)]
+    ).limit(limit + 1).to_list()
+    items, last = found[:limit], found[limit - 1:limit]
+    return {'items': [detail(e) for e in items], 'next_cursor':
+            f"{last[0]['deleted'].isoformat()}|{last[0]['_id']}"
+            if len(found) > limit else None}
+
+
+async def changes(since, limit):
+    found = await db.entries.find({'change': {'$gt': since}}).sort(
+        'change').limit(limit).to_list()
+    return {'items': [detail(e) for e in found],
+            'counter': found[-1]['change'] if found else since}
+
+
+def summary(entry):
+    return {
+        'id': str(entry['_id']),
+        **{k: entry[k] for k in ('time', 'offset', 'tags', 'type', 'format')},
+        'preview': preview(entry['content']),
+        'attachment_types': sorted({a['kind'] for a in entry['attachments']}),
+        'status': entry['status']['state']}
+
+
+def detail(entry):
+    location = entry['location']
+    return {
+        **summary(entry),
+        **{k: entry[k] for k in ('content', 'version', 'status', 'deleted',
+                                 'source', 'attachments')},
+        'location': location and {
+            'lat': location['coordinates'][1],
+            'lon': location['coordinates'][0],
+            'accuracy': location['accuracy']},
+        'links': [str(i) for i in entry['links']]}
+
+
+async def full(entry):
+    linking = await db.entries.find(
+        {'links': entry['_id'], 'deleted': None}).sort(
+        [('time', DESCENDING), ('_id', DESCENDING)]).to_list()
+    return {**detail(entry), 'backlinks': [summary(e) for e in linking]}

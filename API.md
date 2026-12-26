@@ -28,12 +28,14 @@ A first pass at scoping the core API endpoints. The decisions behind them are in
   - body: `id` (optional, client-generated), `content`, `tags`, `type`, `time`, `offset`, `location`, `source`, and `source_id`
   - `source` names the interface: `desktop`, `mobile`, `vms`, `email`, `notes`, or `remarkable`
   - idempotent on `id` and, when there is a `source_id`, on `source` plus `source_id`, so retries and connector re-runs never duplicate
+  - returns `201` for a new entry, and `200` with the existing entry if it was already there
+  - returns the full entry, but a token with only `capture` gets just `id` and `attachments`
 - `PUT /entries/{id}/content` (write): replace content; body `content` and `base_version`; returns `200` or `409`
 - `PATCH /entries/{id}` (write): metadata only (`pinned`, `tags`, `location`, `time`, and `type`); last write wins, no version entry
 - `DELETE /entries/{id}` (write): soft delete
 - `POST /entries/{id}/restore` (write): undo a soft delete
 - `GET /trash` (read): soft-deleted entries
-- `GET /entries/{id}/history` (read): versions, newest first, paginated; the only route that returns history
+- `GET /entries/{id}/history` (read): versions, newest first, paginated; the only route that returns history; each version has `version`, `time`, `author` (the name of the token that made it), and `content`
 - `POST /entries/{id}/reprocess` (write): re-run processing; a failed entry resumes from the step that failed
 
 ## Attachments
