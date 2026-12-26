@@ -1,6 +1,6 @@
 # now/here core
 
-The real API that replaces `stub/`. So far it has the database and the access tokens. The API itself is not built yet.
+The real API that replaces `stub/`. So far it handles entries: create, read, edit, history, trash, and changes. Attachments, lists, search, pins, tags, and places come next, so the desktop app and the interfaces still use the stub.
 
 ## Set up
 
@@ -33,9 +33,30 @@ venv/bin/python tokens.py revoke email
 - The token is printed once. Only its hash is stored.
 - Scopes: `read`, `capture`, `process`, and `write`. A token can hold more than one.
 
+## Run
+
+```
+venv/bin/uvicorn server:app --port 8766
+```
+
+Save an entry and read it back. In zsh, the first line asks for the token without showing it:
+
+```
+read -s "TOKEN?token: "
+curl -s localhost:8766/api/entries -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' -d '{"source": "desktop", "content": "hello", "tags": ["test"]}'
+curl -s localhost:8766/api/changes -H "Authorization: Bearer $TOKEN"
+```
+
+- `POST /entries` returns `201` for a new entry, and `200` with the existing one if its `id` or `source_id` is already there
+- A token with only `capture` gets back just the `id` and `attachments`, so it can't be used to read entries
+- `GET /changes` returns the latest state of each changed entry and a `counter`. Send that back as `since`, and repeat until `items` is empty
+
 ## Files
 
 - `../compose.yaml`: the two containers
 - `mongo/`: their settings
 - `db.py`: the database connection and indexes
 - `tokens.py`: creates, lists, and revokes tokens
+- `server.py`: routes, scopes, and input checks
+- `store.py`: reads and writes entries. Every write goes through `save`, which raises the change counter in the same transaction
+- `text.py`: links, previews, version diffs, and merging
