@@ -1,0 +1,21 @@
+syncSource:
+  replicaSet:
+    hostAndPort: mongod:27017
+    scramAuth:
+      username: mongot
+      passwordFile: /keys/mongot
+      authSource: admin
+      tls:
+        enabled: false
+
+storage:
+  dataPath: /data/mongot
+
+server:
+  grpc:
+    address: mongot:27028
+    tls:
+      mode: disabled
+
+healthCheck:
+  address: localhost:8080

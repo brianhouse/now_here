@@ -1,0 +1,34 @@
+name: somewhere
+
+services:
+  mongod:
+    image: mongodb/mongodb-community-server:9.0.9-ubi9
+    command: --config /etc/mongod.conf --replSetMember=mongod:27017
+    user: root
+    restart: unless-stopped
+    ports:
+      - 127.0.0.1:27018:27017
+    volumes:
+      - ./core/mongo/mongod.conf:/etc/mongod.conf:ro
+      - ./core/mongo/init.js:/docker-entrypoint-initdb.d/init.js:ro
+      - ./data/mongo:/data/db
+      - ./data/keys:/data/configdb
+    healthcheck:
+      test: mongosh --quiet --eval 'quit(+!db.hello().primary)'
+      interval: 5s
+      start_period: 60s
+
+  mongot:
+    image: mongodb/mongodb-community-search:1.80.0
+    restart: unless-stopped
+    depends_on:
+      mongod:
+        condition: service_healthy
+    volumes:
+      - ./core/mongo/mongot.yaml:/mongot-community/config.default.yml:ro
+      - ./data/mongot:/data/mongot
+      - ./data/keys:/keys:ro
+    healthcheck:
+      test: curl -sf localhost:8080/health
+      interval: 5s
+      start_period: 60s
