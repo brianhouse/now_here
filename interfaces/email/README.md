@@ -7,7 +7,7 @@ Reads unread mail in the Fastmail inbox over IMAP. Each allowed message becomes 
 - Fetches unread messages in INBOX without marking them read
 - Skips a message unless all of these are true:
   - The From address is in `addresses` (an exact match, not a substring)
-  - No To address is in `to_address`
+  - It was sent to `to_address` (in the To line, not Cc or Bcc)
   - Fastmail's `Authentication-Results` header shows `spf=pass`, `dkim=pass`, and `dmarc=pass`
 - Reads only the `Authentication-Results` headers at the top that a `messagingengine.com` server added (Fastmail splits its results across several). For each check, the first result wins, so a forged header lower down cannot turn a fail into a pass.
 - Skipped messages stay unread, so each run logs them again
@@ -28,7 +28,7 @@ Reads unread mail in the Fastmail inbox over IMAP. Each allowed message becomes 
   - `api` (default `http://localhost:8765/api`, the stub) and `token` (a `capture` token; the stub needs none)
   - `imap`: host, username, and app password
   - `addresses`: allowed From addresses
-  - `to_address` (optional): To addresses to skip, such as the to-do address
+  - `to_address`: the address that the journal receives mail on. Mail to any other address is skipped.
 - `config.yaml` is already in `.gitignore`. Make it readable only by you: `chmod 600 config.yaml`
 
 ```

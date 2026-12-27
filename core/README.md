@@ -1,6 +1,6 @@
 # now/here core
 
-The real API that replaces `stub/`. So far it handles entries (create, read, edit, history, trash, and changes) and attachments. `backup.py` backs it up. Lists, search, pins, tags, and places come next. The desktop app still uses the stub.
+The real API that replaces `stub/`. So far it handles entries (create, read, edit, history, trash, and changes), attachments, lists, streams, keyword search, pins, tags, and places. `backup.py` backs it up. The worker routes come next.
 
 Setup, running, and tokens are in the [main README](../README.md).
 
@@ -43,4 +43,5 @@ curl -s localhost:8766/api/entries/ID/attachments -H "Authorization: Bearer $TOK
 - `store.py`: reads and writes entries. Every write goes through `save`, which raises the change counter in the same transaction
 - `files.py`: saves uploads in `data/files` and makes thumbnails
 - `backup.py`: dumps the database, tests a restore, and restores. It uses `mongodump --oplog`, so writes during a dump can't leave it inconsistent
+- `lists.py`: recents, search, streams, pins, tags, and places. `RARE_SHARE` and `AUTO_FACTOR` tune which entries join a stream
 - `text.py`: links, previews, version diffs, and merging

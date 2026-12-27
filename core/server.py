@@ -1,5 +1,5 @@
 from contextlib import asynccontextmanager
-from datetime import timezone
+from datetime import date, timezone
 from http import HTTPStatus
 from typing import Annotated, Literal
 
@@ -16,6 +16,7 @@ from starlette.concurrency import run_in_threadpool
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 import files
+import lists
 import store
 from db import client, db, ensure_indexes
 from tokens import digest
@@ -23,6 +24,8 @@ from tokens import digest
 Id = Annotated[str, StringConstraints(pattern='^[0-9a-f]{24}$')]
 Time = Annotated[AwareDatetime,
                  AfterValidator(lambda t: t.astimezone(timezone.utc))]
+Tag = Annotated[str, StringConstraints(strip_whitespace=True, to_lower=True,
+                                       min_length=1)]
 Limit = Annotated[int, Query(ge=1, le=200)]
 Uploads = Annotated[list[UploadFile], File(alias='files')]
 Bearer = Annotated[HTTPAuthorizationCredentials | None,
@@ -80,11 +83,39 @@ class Content(BaseModel):
 
 
 class Meta(BaseModel):
+    pinned: bool = None
     tags: list[str] = None
     type: str = None
     time: Time = None
     offset: int = None
     location: Location | None = None
+
+
+class Search(BaseModel):
+    q: str = Field(min_length=1)
+
+
+class Order(BaseModel):
+    ids: list[Id]
+
+
+class Rename(BaseModel):
+    old: Tag
+    new: Tag
+
+
+class NewPlace(BaseModel):
+    name: str = Field(min_length=1)
+    lat: float = Field(ge=-90, le=90)
+    lon: float = Field(ge=-180, le=180)
+    radius: float = Field(2000, gt=0)
+
+
+class Place(BaseModel):
+    name: str = Field(None, min_length=1)
+    lat: float = Field(None, ge=-90, le=90)
+    lon: float = Field(None, ge=-180, le=180)
+    radius: float = Field(None, gt=0)
 
 
 def error(status, code, detail, headers=None, **extra):
@@ -118,7 +149,7 @@ async def conflict(request, exc):
 async def visible(entry, token):
     if {'read', 'write'} & set(token['scopes']):
         return await store.full(entry)
-    return {k: v for k, v in store.detail(entry).items()
+    return {k: v for k, v in store.detail(entry, []).items()
             if k in ('id', 'attachments')}
 
 
@@ -127,6 +158,17 @@ async def create(data: NewEntry, token: Capture, response: Response):
     entry, created = await store.create(data.model_dump(), token['_id'])
     response.status_code = 201 if created else 200
     return await visible(entry, token)
+
+
+@app.get('/api/entries')
+async def recent(token: Read, cursor: str | None = None, limit: Limit = 40):
+    return await lists.recent(cursor, limit)
+
+
+@app.get('/api/entries/search')
+async def search(q: str, token: Read, cursor: str | None = None,
+                 limit: Limit = 40):
+    return await lists.search(q, cursor, limit)
 
 
 @app.get('/api/entries/{entry_id}')
@@ -191,6 +233,71 @@ async def thumbnail(attachment_id: Id, token: Read):
     if not a['thumbnail']:
         raise store.NotFound(attachment_id)
     return FileResponse(files.thumbnail(a))
+
+
+@app.get('/api/stream')
+async def stream(token: Read, like: Id | None = None, tags: str | None = None,
+                 q: str | None = None, start: date | None = None,
+                 end: date | None = None, place: str | None = None,
+                 text: str | None = None, cursor: str | None = None,
+                 limit: Limit = 30):
+    return await lists.stream(like, tags.split(',') if tags else None, q,
+                              start, end, place, text, cursor, limit)
+
+
+@app.get('/api/pinned')
+async def pinned(token: Read):
+    return await lists.pinned()
+
+
+@app.post('/api/pinned-searches')
+async def pin_search(data: Search, token: Write):
+    await lists.pin_search(data.q)
+    return await lists.pinned()
+
+
+@app.put('/api/pins/order')
+async def order_pins(data: Order, token: Write):
+    await lists.reorder(data.ids)
+    return await lists.pinned()
+
+
+@app.delete('/api/pins/{pin_id}')
+async def unpin(pin_id: Id, token: Write):
+    await lists.unpin(pin_id)
+    return await lists.pinned()
+
+
+@app.get('/api/tags')
+async def tags(token: Read):
+    return await lists.tags()
+
+
+@app.post('/api/tags/rename')
+async def rename_tag(data: Rename, token: Write):
+    return await lists.rename_tag(data.old, data.new)
+
+
+@app.get('/api/places')
+async def places(token: Read):
+    return await lists.places()
+
+
+@app.post('/api/places', status_code=201)
+async def add_place(data: NewPlace, token: Write):
+    return await lists.add_place(data.model_dump())
+
+
+@app.patch('/api/places/{place_id}')
+async def update_place(place_id: Id, data: Place, token: Write):
+    return await lists.update_place(place_id,
+                                    data.model_dump(exclude_unset=True))
+
+
+@app.delete('/api/places/{place_id}')
+async def delete_place(place_id: Id, token: Write):
+    await lists.delete_place(place_id)
+    return await lists.places()
 
 
 @app.get('/api/trash')

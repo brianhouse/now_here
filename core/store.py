@@ -1,3 +1,4 @@
+import math
 from datetime import datetime, timezone
 
 from bson import ObjectId
@@ -5,6 +6,8 @@ from pymongo import DESCENDING, ReturnDocument
 
 from db import client, db
 from text import links, merge, preview, reverse_patch, rewind
+
+EARTH_RADIUS = 6371000
 
 
 class NotFound(Exception):
@@ -34,6 +37,41 @@ def point(location):
 async def transact(change):
     async with client.start_session() as session:
         return await session.with_transaction(change)
+
+
+def position(entry, key):
+    return f"{entry[key].isoformat()}|{entry['_id']}"
+
+
+async def page(query, key, cursor, limit):
+    if cursor:
+        when, entry_id = cursor.split('|')
+        when = datetime.fromisoformat(when)
+        query = {'$and': [query, {'$or': [
+            {key: {'$lt': when}},
+            {key: when, '_id': {'$lt': ObjectId(entry_id)}}]}]}
+    found = await db.entries.find(query).sort(
+        [(key, DESCENDING), ('_id', DESCENDING)]).limit(limit + 1).to_list()
+    items = found[:limit]
+    return items, position(items[-1], key) if len(found) > limit else None
+
+
+async def places():
+    return await db.places.find().sort('name').to_list()
+
+
+def distance(location, place):
+    lon1, lat1, lon2, lat2 = map(math.radians, (
+        *location['coordinates'], place['lon'], place['lat']))
+    h = (math.sin((lat2 - lat1) / 2) ** 2 + math.cos(lat1) * math.cos(lat2)
+         * math.sin((lon2 - lon1) / 2) ** 2)
+    return 2 * EARTH_RADIUS * math.asin(math.sqrt(h))
+
+
+def place_name(location, places):
+    near = [(distance(location, p), p) for p in places] if location else []
+    return min(((d, p['name']) for d, p in near if d <= p['radius']),
+               default=(None, None))[1]
 
 
 async def get(entry_id, session=None):
@@ -96,7 +134,8 @@ async def create(data, author):
             'type': data['type'], 'time': data['time'] or now(),
             'offset': data['offset'], 'location': point(data['location']),
             'source': data['source'], 'source_id': data['source_id'],
-            'attachments': [], 'version': 0, 'deleted': None}
+            'attachments': [], 'version': 0, 'pinned': False,
+            'deleted': None}
         return await save_version(entry, data['content'], author,
                                   session), True
     return await transact(change)
@@ -120,6 +159,13 @@ async def update_content(entry_id, content, base_version, author):
     return await transact(change)
 
 
+async def add_pin(pin, session=None):
+    last = await db.pins.find_one(sort=[('rank', DESCENDING)],
+                                  session=session)
+    await db.pins.insert_one({**pin, 'rank': last['rank'] + 1 if last else 0},
+                             session=session)
+
+
 async def update_meta(entry_id, data):
     async def change(session):
         entry = await get(entry_id, session)
@@ -131,8 +177,27 @@ async def update_meta(entry_id, data):
                 if t['auto'] and t['name'] not in names]
         if 'location' in data:
             fields['location'] = point(data['location'])
+        was = entry.get('pinned', False)
+        if data.get('pinned', was) != was:
+            if data['pinned']:
+                await add_pin({'entry': entry['_id']}, session)
+            else:
+                await db.pins.delete_one({'entry': entry['_id']},
+                                         session=session)
         return await save(entry, session, **fields)
     return await transact(change)
+
+
+async def rename_tag(entry_id, old, new):
+    async def change(session):
+        entry = await get(entry_id, session)
+        tags = {}
+        for tag in entry['tags']:
+            name = new if tag['name'] == old else tag['name']
+            tags[name] = {'name': name, 'auto': tag['auto']
+                          and tags.get(name, tag)['auto']}
+        await save(entry, session, tags=list(tags.values()))
+    await transact(change)
 
 
 async def set_deleted(entry_id, deleted):
@@ -184,26 +249,18 @@ async def history(entry_id, cursor, limit):
 
 
 async def trash(cursor, limit):
-    query = {'deleted': {'$ne': None}}
-    if cursor:
-        when, entry_id = cursor.split('|')
-        when = datetime.fromisoformat(when)
-        query = {'$or': [{'deleted': {'$lt': when, '$ne': None}},
-                         {'deleted': when, '_id': {'$lt': ObjectId(entry_id)}}
-                         ]}
-    found = await db.entries.find(query).sort(
-        [('deleted', DESCENDING), ('_id', DESCENDING)]
-    ).limit(limit + 1).to_list()
-    items, last = found[:limit], found[limit - 1:limit]
-    return {'items': [detail(e) for e in items], 'next_cursor':
-            f"{last[0]['deleted'].isoformat()}|{last[0]['_id']}"
-            if len(found) > limit else None}
+    entries, following = await page({'deleted': {'$ne': None}}, 'deleted',
+                                    cursor, limit)
+    known = await places()
+    return {'items': [detail(e, known) for e in entries],
+            'next_cursor': following}
 
 
 async def changes(since, limit):
     found = await db.entries.find({'change': {'$gt': since}}).sort(
         'change').limit(limit).to_list()
-    return {'items': [detail(e) for e in found],
+    known = await places()
+    return {'items': [detail(e, known) for e in found],
             'counter': found[-1]['change'] if found else since}
 
 
@@ -215,10 +272,11 @@ def summary(entry):
         'attachment_types': sorted({a['kind'] for a in entry['attachments']}),
         'thumbnail': next((str(a['id']) for a in entry['attachments']
                            if a['thumbnail']), None),
+        'pinned': entry.get('pinned', False),
         'status': entry['status']['state']}
 
 
-def detail(entry):
+def detail(entry, places):
     location = entry['location']
     return {
         **summary(entry),
@@ -228,6 +286,7 @@ def detail(entry):
             {'id': str(a['id']), **{k: a[k] for k in (
                 'kind', 'filename', 'content_type', 'size', 'thumbnail')}}
             for a in entry['attachments']],
+        'place': place_name(location, places),
         'location': location and {
             'lat': location['coordinates'][1],
             'lon': location['coordinates'][0],
@@ -239,4 +298,5 @@ async def full(entry):
     linking = await db.entries.find(
         {'links': entry['_id'], 'deleted': None}).sort(
         [('time', DESCENDING), ('_id', DESCENDING)]).to_list()
-    return {**detail(entry), 'backlinks': [summary(e) for e in linking]}
+    return {**detail(entry, await places()),
+            'backlinks': [summary(e) for e in linking]}

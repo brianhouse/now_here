@@ -10,5 +10,4 @@ imap:
 addresses:
   - you@example.com
 
-to_address:
-  - system@example.com
+to_address: system@example.com

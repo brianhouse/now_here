@@ -20,7 +20,7 @@ The web app for reading, writing, and searching entries, with its own small serv
 ## Setup
 
 - Copy `config.yaml.smp` to `config.yaml` and fill it in:
-  - `api`: the stub for now (`http://localhost:8765/api`), because the real API (port 8766) doesn't have lists, search, streams, or pins yet
+  - `api`: the real API (`http://localhost:8766/api`), or the stub (`http://localhost:8765/api`) to try things with invented entries
   - `token`: a `write` token for the real API. The stub needs none.
 - `config.yaml` is already in `.gitignore`. Make it readable only by you: `chmod 600 config.yaml`
 - Python 3.11 or newer
@@ -32,7 +32,7 @@ venv/bin/pip install -r requirements.txt
 
 ## Run
 
-Start the [stub](../../stub/README.md) first. Then, in another terminal:
+Start the [API](../../README.md#start-and-stop) or the [stub](../../stub/README.md) first. Then, in another terminal:
 
 ```
 cd ~/Studio/somewhere/interfaces/desktop

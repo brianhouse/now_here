@@ -4,6 +4,28 @@ const ENTITIES = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '
 const URL = /\bhttps?:\/\/[^\s<>"')\]]+/g
 const NH = /\bnh\/([0-9a-f]{24})\b/g
 
+const TASK = /^((?:[ \t]*>)*[ \t]*(?:[-*+]|\d+[.)])[ \t]+)\[[ xX]\](?=[ \t]+\S)/
+const FENCE = /^(?:[ \t]*>)*[ \t]*(`{3,}|~{3,})/
+
+export const setTask = (content, index, checked, total) => {
+  const lines = content.split('\n')
+  const tasks = []
+  let fence = null
+  lines.forEach((line, n) => {
+    const mark = line.match(FENCE)?.[1]
+    if (fence) {
+      if (mark?.startsWith(fence)) fence = null
+    } else if (mark) {
+      fence = mark
+    } else if (TASK.test(line)) {
+      tasks.push(n)
+    }
+  })
+  if (tasks.length !== total) return null
+  lines[tasks[index]] = lines[tasks[index]].replace(TASK, `$1[${checked ? 'x' : ' '}]`)
+  return lines.join('\n')
+}
+
 export const escape = text => String(text).replace(/[&<>"']/g, c => ENTITIES[c])
 
 const safeHref = href => /^(https?:|mailto:|#)/i.test(href) ? href : null

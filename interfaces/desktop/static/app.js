@@ -1,5 +1,5 @@
 import { api, attachmentUrl } from './api.js'
-import { escape, renderContent, caretFromClick } from './render.js'
+import { escape, renderContent, caretFromClick, setTask } from './render.js'
 
 const $ = (selector, root = document) => root.querySelector(selector)
 const $$ = (selector, root = document) => [...root.querySelectorAll(selector)]
@@ -284,7 +284,7 @@ const loadStream = async (reset = false) => {
   stream.loading = true
   try {
     const page = state.view.kind === 'trash'
-      ? await api.trash()
+      ? await api.trash(reset ? null : stream.cursor)
       : await api.stream({ ...streamParams(), cursor: reset ? null : stream.cursor })
     if (token !== stream.token) return
     stream.items = reset ? page.items : stream.items.concat(page.items)
@@ -294,7 +294,7 @@ const loadStream = async (reset = false) => {
     for (const e of page.items) remember(e)
     if (reset) {
       const keep = state.editing ? nodeOf(state.editing.id) : null
-      $('#stream').replaceChildren(...(keep ? [keep] : []))
+      for (const node of [...$('#stream').children]) if (node !== keep) node.remove()
     }
     renderStream()
   } finally {
@@ -490,6 +490,15 @@ const showConflict = (id, current, yours) => {
   flash('conflict: choose a version')
 }
 
+const showMerged = (editor, content) => {
+  const { value, selectionStart } = editor
+  const at = content.startsWith(value.slice(0, selectionStart))
+    ? selectionStart
+    : Math.max(0, content.length - (value.length - selectionStart))
+  editor.value = content
+  editor.setSelectionRange(at, at)
+}
+
 const save = async ({ stay, leaving = false }) => {
   const edit = state.editing
   if (!edit) return
@@ -528,7 +537,7 @@ const save = async ({ stay, leaving = false }) => {
       } else {
         remember(saved)
         $('.conflict', node)?.remove()
-        if (saved.merged) editor.value = saved.content
+        if (saved.merged) showMerged(editor, saved.content)
         edit.justSaved = true
         markDirty()
       }
@@ -605,10 +614,15 @@ const copyLink = async id => {
 const tick = async box => {
   const node = box.closest('.entry')
   const e = state.entries.get(node.dataset.id)
-  const index = $$('input.task', $('.body', node)).indexOf(box)
   if (e.isNew || e.deleted) return
+  const boxes = $$('input.task', $('.body', node))
+  const content = setTask(e.content, boxes.indexOf(box), box.checked, boxes.length)
+  if (content === null) {
+    box.checked = !box.checked
+    return flash("couldn't find that checkbox in the text, so edit it there")
+  }
   try {
-    replaceEntry(await api.tick(e.id, index, box.checked, e.version))
+    replaceEntry(await api.save(e.id, content, e.version))
     refreshSidebar()
   } catch (err) {
     if (err.status === 409) {

@@ -52,7 +52,8 @@ We are going to create a next-generation version.
 ### API requirements
 - The list endpoint returns lightweight summaries (id, time, preview text, tags, attachment types, thumbnail, and pinned), not full content, embeddings, or history
 - Cursor-based pagination by time and id, so the list stays stable as new entries arrive
-- Search results include snippets: highlighted matches from full-text search; vector-only matches fall back to the opening lines
+- Keyword search finds each word anywhere in the text or the tags, also inside longer words, by scanning the entries in Mongo; so it finds a new entry right away, and it works while `mongot` is down. Ranked full-text search and snippets come with search by meaning, in step 8 (built 2026-12-27)
+- Search results will include snippets: highlighted matches from full-text search; vector-only matches fall back to the opening lines
 - Pins are one ordered list of entries and searches that can be reordered by hand; recents leave out pinned entries, and clients show the pins above them (decided 2026-12-25)
 - Metadata changes (pin, tags, and location) are separate from content edits: no version check, last write wins, and no history entry
 - Thumbnails (images and PDF first pages) are derivatives that the API makes during the upload, so that they need no worker; a file that can't be read gets none (decided 2026-12-25)
@@ -171,7 +172,7 @@ We are going to create a next-generation version.
 
 ### Location
 - A GeoJSON point with a 2dsphere index, plus accuracy when the device reports it
-- Places become a collection (a name plus a point and radius, or a polygon), resolved at query time — replacing the 4-character geohash prefixes in `places.yaml`
+- Places become a collection (a name plus a point and radius; polygons are left out until something needs them), resolved at query time — replacing the 4-character geohash prefixes in `places.yaml`
 - Migration: the current location field mixes geohashes and raw place names; separate them (the geohash alphabet lacks a, i, l, and o)
 - Location is per entry: the capturing device (phone, watch, or web) attaches its location at capture; no continuous GPS track
 - Images keep their EXIF; the worker reads GPS, capture time, and UTC offset (`OffsetTimeOriginal`) from each image and stores them on the attachment
@@ -181,7 +182,7 @@ We are going to create a next-generation version.
 
 ### Editing and sync
 - Saving: ⌘S, or switching context (another entry, another stream, or leaving the page); each save is a version; no edit mode and no save button (see `interfaces/desktop/DESKTOP.md`)
-- Ticking a checkbox saves immediately, as its own version, through a normal content edit; the desktop app still uses the stub's checklist route, and changes when it switches to the core (decided 2026-12-25)
+- Ticking a checkbox saves immediately, as its own version, through a normal content edit (decided 2026-12-25)
 - Every entry has a version number, and each edit declares the version it started from
 - If that version is still current, the edit is accepted; otherwise, three-way merge with diff-match-patch (the base is rebuilt from version history), and if the merge fails, return a conflict with both versions for the client to resolve
 - No CRDTs
@@ -314,7 +315,7 @@ The core replaces the stub and keeps its routes, so the desktop app and the inte
 2. Entries: create, edit, merge, history, trash, and `/changes` (done 2026-12-25)
 3. Attachments, with thumbnails, and range support for audio (done 2026-12-25)
 4. Backup routine, with a tested restore (done 2026-12-26; moved up 2026-12-25, because the Notes interface deletes each note after posting it)
-5. Recents, pins, tags, places, streams, and keyword search; the desktop app can switch from the stub here
+5. Recents, pins, tags, places, streams, and keyword search; the desktop app can switch from the stub now (done 2026-12-27)
 6. Worker endpoints: find unprocessed entries, and write transcripts, tags, and vectors
 7. Migration of the old entries
 8. Search by meaning, which needs vectors from a worker first

@@ -18,7 +18,7 @@ HIGHLIGHTED = ('Created with https://highlighted.app',
 config = yaml.safe_load(Path(__file__).with_name('config.yaml').read_text())
 API = config.get('api') or 'http://localhost:8765/api'
 SENDERS = {address.lower() for address in config['addresses']}
-SKIP_TO = {address.lower() for address in config.get('to_address') or []}
+TO = config['to_address'].lower()
 
 api = requests.Session()
 api.headers['Authorization'] = f"Bearer {config.get('token') or ''}"
@@ -51,8 +51,8 @@ def skip_reason(msg):
     recipients = {address.lower() for _, address in to}
     if sender not in SENDERS:
         return f'sender {sender} not allowed'
-    if recipients & SKIP_TO:
-        return f'sent to {" ".join(recipients & SKIP_TO)}'
+    if TO not in recipients:
+        return f'not sent to {TO}'
     if not authenticated(msg):
         return f'{sender} failed SPF, DKIM, or DMARC'
 

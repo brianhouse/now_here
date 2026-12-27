@@ -94,7 +94,7 @@ A working document for the browser-based desktop app, designed before the API is
 ### Editing and saving
 - No edit mode: click into an entry's text and start typing, like TextEdit; once anything changes, the entry shows "Edited"
 - Editing is a plain-text markdown editor in place (a simple textarea to start)
-- ⌘S saves; switching context also saves (clicking another entry, opening another stream, or leaving the page)
+- ⌘S saves and never closes the editor: the cursor stays where it was (decided 2026-12-27); switching context also saves (clicking another entry, opening another stream, or leaving the page)
 - Each save is a version, so history stays deliberate
 - Ticking a checkbox saves immediately, as its own version
 - On the phone (no ⌘S), switching context covers saving

@@ -30,11 +30,9 @@ export const api = {
   save: (id, content, base_version) =>
     call('PUT', `/entries/${id}/content`, { content, base_version }),
   patch: (id, data) => call('PATCH', `/entries/${id}`, data),
-  tick: (id, index, checked, base_version) =>
-    call('POST', `/entries/${id}/checklist`, { index, checked, base_version }),
   remove: id => call('DELETE', `/entries/${id}`),
   restore: id => call('POST', `/entries/${id}/restore`),
-  trash: () => call('GET', '/trash'),
+  trash: cursor => call('GET', `/trash${query({ cursor })}`),
   history: id => call('GET', `/entries/${id}/history`),
   reprocess: id => call('POST', `/entries/${id}/reprocess`),
   attach: (id, files) => {

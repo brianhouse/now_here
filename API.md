@@ -16,8 +16,9 @@ A first pass at scoping the core API endpoints. The decisions behind them are in
 
 ## Entries
 - `GET /entries` (read): recent entries as summaries, without the pinned ones (see Pins); params `cursor` and `limit`
-- `GET /entries/search` (read): search, returning summaries with snippets and scores
-  - `q`; quoted phrases in it match exactly
+- `GET /entries/search` (read): search, returning summaries, newest first, plus `mode_used`; params `q`, `cursor`, and `limit`
+  - in `q`, a word that is a tag finds entries with that tag (several tags: any of them), `+tag` requires a tag, `-tag` excludes it, and other words and `"quoted phrases"` must all be in the text or the tags
+  - the rest of this list comes with search by meaning (step 8), along with snippets and scores
   - `mode` is optional: `hybrid` by default, or `keyword` or `semantic` as an override (for the assistant and debugging)
   - if embeddings are unavailable (Ollama down), falls back to keyword and says so in the response
   - filters: `from`, `to`, `place` or `near` (lat, lon, and radius), `tags`, `type`, `source`, and `has_attachments`
@@ -36,7 +37,7 @@ A first pass at scoping the core API endpoints. The decisions behind them are in
 - `POST /entries/{id}/restore` (write): undo a soft delete
 - `GET /trash` (read): soft-deleted entries
 - `GET /entries/{id}/history` (read): versions, newest first, paginated; the only route that returns history; each version has `version`, `time`, `author` (the name of the token that made it), and `content`
-- `POST /entries/{id}/reprocess` (write): re-run processing; a failed entry resumes from the step that failed
+- `POST /entries/{id}/reprocess` (write; comes with the workers, step 6): re-run processing; a failed entry resumes from the step that failed
 
 ## Attachments
 - `POST /entries/{id}/attachments` (capture): upload one or more files (multipart, each in a field named `files`); saves all of them or none
@@ -77,11 +78,11 @@ A first pass at scoping the core API endpoints. The decisions behind them are in
 
 ## Tags
 - `GET /tags` (read): all tags with counts, marked manual or auto
-- `POST /tags/rename` (write): rename a tag, merging if the new name already exists
+- `POST /tags/rename` (write): rename a tag, merging if the new name already exists; body `old` and `new`; also changes entries in the trash
 
 ## Places
 - `GET /places` (read)
-- `POST /places` (write): name plus a point and radius, or a polygon
+- `POST /places` (write): body `name`, `lat`, `lon`, and `radius` in meters (default 2000); an entry gets the name of the nearest place that contains it
 - `PATCH /places/{id}` (write)
 - `DELETE /places/{id}` (write)
 
