@@ -1,4 +1,5 @@
-api: http://localhost:8765/api
+api: http://localhost:8766/api
+
 token:
 
 imap:
@@ -10,4 +11,4 @@ addresses:
   - you@example.com
 
 to_address:
-  - todo@example.com
+  - system@example.com

@@ -7,7 +7,7 @@ A first pass at scoping the core API endpoints. The decisions behind them are in
 - JSON in and out, except file uploads (multipart) and file downloads
 - Ids are Mongo ObjectIds as hex strings; clients may generate them
 - Times are ISO 8601 in UTC, with the original UTC offset alongside
-- Every request carries `Authorization: Bearer <token>` (or the web app's session cookie)
+- Every request carries `Authorization: Bearer <token>`
 - Scopes: `read` (read-only), `capture` (create entries and attachments, nothing else), `process` (find unprocessed entries and write worker results, nothing else), and `write` (everything, including the other three); a token can hold more than one
 - Each endpoint below names the scope it needs
 - Lists use cursor pagination: `cursor` and `limit` in, `items` and `next_cursor` out
@@ -86,8 +86,6 @@ A first pass at scoping the core API endpoints. The decisions behind them are in
 - `DELETE /places/{id}` (write)
 
 ## Auth
-- `POST /auth/session`: exchange a token for the web app's session cookie
-- `DELETE /auth/session`: log out
 - Tokens are created and revoked with a CLI script, not through the API
 
 ## System

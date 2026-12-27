@@ -1,7 +1,9 @@
 mongo:
   uri: mongodb://localhost:27018/?directConnection=true
   database: somewhere
+
 files: ../data/files
+
 restic:
   repository:
   password:

@@ -86,7 +86,8 @@ We are going to create a next-generation version.
 - `capture` for the watch and connectors, so a leaked token can add junk but can't read, edit, or delete (creating an entry returns only its id and attachments to a `capture` token; decided 2026-12-25); `write` for the web and iOS apps; `read` plus `capture` for the assistant (it can save an answer as a new entry, but never edits); `read` plus `process` for workers
 - If watch voice commands ever apply automatically, the assistant needs a narrow extra permission; append and checklist routes could come back for that, so it never gets full `write`
 - Email ingestion checks that the sender passed SPF, DKIM, and DMARC (Fastmail's `Authentication-Results` header), not just the From address, which is easy to forge
-- The web app takes a token once and holds it in an HttpOnly session cookie, via a login endpoint that exchanges the token for the cookie
+- The desktop app has its own small server; the browser talks only to that server, which adds the token from its `config.yaml` and passes each request on to the API, so the token never reaches the browser (decided 2026-12-26; replaces the session cookie)
+- The desktop server listens only on localhost and refuses requests from other websites (it checks `Host`, `Sec-Fetch-Site`, and `Origin`); it has no sign-in, so it needs one before it is opened over Tailscale
 - Tokens are created and revoked with a CLI script, not through the API
 - Network: Tailscale Serve (tailnet only), which provides HTTPS certificates (iOS requires HTTPS) and identity headers; tokens are still required
 - Tailscale Funnel (a public URL) only for a device that can't join the tailnet, likely a cellular watch away from the phone (no watchOS Tailscale client found); Funnel has no auth of its own, so tokens are the protection there
@@ -225,7 +226,7 @@ Every interface is a client of the same API, with its own token (see Authenticat
 - The main pane shows the current entry: markdown editor, PDF and image viewer, and audio player
 - The main pane can expand to show edit history
 - Saving with ⌘S or by switching context; details in `interfaces/desktop/DESKTOP.md`
-- Served locally alongside the API (the API itself stays pure JSON); the server is local, so the app is effectively always online
+- Served by its own server (`interfaces/desktop/server.py`), which can run on a different machine from the API (the API itself stays pure JSON); the server is local, so the app is effectively always online
 - The editor needs a conflict view for when a save comes back as a conflict
 
 ### iOS app
@@ -313,7 +314,7 @@ The core replaces the stub and keeps its routes, so the desktop app and the inte
 2. Entries: create, edit, merge, history, trash, and `/changes` (done 2026-12-25)
 3. Attachments, with thumbnails, and range support for audio (done 2026-12-25)
 4. Backup routine, with a tested restore (done 2026-12-26; moved up 2026-12-25, because the Notes interface deletes each note after posting it)
-5. Recents, pins, tags, places, streams, keyword search, and the web app's session cookie; the desktop app can switch from the stub here
+5. Recents, pins, tags, places, streams, and keyword search; the desktop app can switch from the stub here
 6. Worker endpoints: find unprocessed entries, and write transcripts, tags, and vectors
 7. Migration of the old entries
 8. Search by meaning, which needs vectors from a worker first

@@ -5,7 +5,7 @@ A working document for the browser-based desktop app, designed before the API is
 ## Approach
 - Design and build the app first, against a stub API that returns fake fixture entries; switch to the real API once it exists
 - The app is a pure client of the JSON API (no server-rendered pages), so building it exposes gaps in the API
-- Runs in the browser, served locally alongside the API
+- Runs in the browser, served by its own small server, which passes requests on to the API (see `README.md`)
 
 ## Starting points
 

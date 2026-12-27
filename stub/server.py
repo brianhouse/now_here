@@ -8,7 +8,7 @@ from pydantic import BaseModel
 import fixtures
 from store import Conflict, NotFound, Store
 
-APP_DIR = Path(__file__).resolve().parent.parent / 'interfaces' / 'desktop'
+APP_DIR = Path(__file__).resolve().parents[1] / 'interfaces/desktop/static'
 
 entries, attachments, places, storage = fixtures.build()
 store = Store(entries, attachments, places)

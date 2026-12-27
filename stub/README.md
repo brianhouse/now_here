@@ -33,4 +33,4 @@ Then open http://localhost:8765 in a browser.
 - `server.py`: routes
 - `store.py`: in-memory store, search, smart streams (`RARE_SHARE` and `AUTO_FACTOR` tune membership), versions, and merging
 - `fixtures.py`: the invented entries and generated attachments
-- `../interfaces/desktop/`: the app (plain HTML, CSS, and JavaScript; `vendor/marked.esm.js` renders markdown)
+- `../interfaces/desktop/static/`: the app (plain HTML, CSS, and JavaScript; `vendor/marked.esm.js` renders markdown)
