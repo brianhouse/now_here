@@ -16,6 +16,7 @@ async def ensure_indexes():
     await db.entries.create_index([('location', GEOSPHERE)])
     await db.entries.create_index('tags.name')
     await db.entries.create_index('links')
+    await db.entries.create_index('attachments.id')
     await db.entries.create_index('deleted')
     await db.entries.create_index('change', unique=True)
     await db.versions.create_index(

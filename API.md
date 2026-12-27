@@ -24,7 +24,7 @@ A first pass at scoping the core API endpoints. The decisions behind them are in
 - `GET /entries/{id}` (read): the full entry: content, metadata, attachments, links, backlinks, version number, and processing status; no version history
   - processing status is one of `queued`, `running`, `done`, or `failed`; on failure it names the step and the error, e.g. `{"status": "failed", "step": "transcribe", "error": "..."}`
 - `GET /entries/{id}/similar` (read): entries closest by meaning
-- `POST /entries` (capture): create; JSON, or multipart to include attachments in the same call
+- `POST /entries` (capture): create; JSON only, and files go in a second call (see Attachments)
   - body: `id` (optional, client-generated), `content`, `tags`, `type`, `time`, `offset`, `location`, `source`, and `source_id`
   - `source` names the interface: `desktop`, `mobile`, `vms`, `email`, `notes`, or `remarkable`
   - idempotent on `id` and, when there is a `source_id`, on `source` plus `source_id`, so retries and connector re-runs never duplicate
@@ -39,10 +39,12 @@ A first pass at scoping the core API endpoints. The decisions behind them are in
 - `POST /entries/{id}/reprocess` (write): re-run processing; a failed entry resumes from the step that failed
 
 ## Attachments
-- `POST /entries/{id}/attachments` (capture): upload one or more files (multipart)
+- `POST /entries/{id}/attachments` (capture): upload one or more files (multipart, each in a field named `files`); saves all of them or none
+  - returns the full entry, but a token with only `capture` gets just `id` and `attachments`
+- Each attachment has `id`, `kind` (`image`, `audio`, `video`, `pdf`, or `file`), `filename`, `content_type`, `size`, and `thumbnail` (true or false); summaries have `thumbnail`, the id of the first attachment that has one
 - `GET /attachments/{id}` (read): the original file, with HTTP range support
-- `GET /attachments/{id}/thumbnail` (read): the thumbnail (images and PDF first pages)
-- `DELETE /entries/{id}/attachments/{attachment_id}` (write): remove an attachment
+- `GET /attachments/{id}/thumbnail` (read): a WebP of up to 600 pixels (images and PDF first pages)
+- `DELETE /entries/{id}/attachments/{attachment_id}` (write): remove an attachment from the entry; its file stays on disk
 
 ## Streams
 - `GET /stream` (read): full entries in time order, each with `matched` (the tags that pulled it in), plus `total` and `stream_tags`
@@ -68,7 +70,6 @@ A first pass at scoping the core API endpoints. The decisions behind them are in
 - `PATCH /entries/{id}/derived` (process): write the other results; never touches content
   - body: `stamp`, plus any of `status` (with the step and error on failure), attachment metadata from EXIF, auto `tags`, a guessed `type` (stored as unconfirmed), and `embedding` (with the model name)
   - returns `409` if the stamp is old; the result is discarded and the entry stays queued
-- `PUT /attachments/{id}/thumbnail` (process): upload a thumbnail
 - A guessed type is confirmed or corrected with `PATCH /entries/{id}`
 
 ## Sync

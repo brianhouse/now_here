@@ -4,15 +4,18 @@ from http import HTTPStatus
 from typing import Annotated, Literal
 
 from bson import ObjectId
-from fastapi import Depends, FastAPI, HTTPException, Query, Response
+from fastapi import (Depends, FastAPI, File, HTTPException, Query, Response,
+                     UploadFile)
 from fastapi.encoders import jsonable_encoder
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import JSONResponse
+from fastapi.responses import FileResponse, JSONResponse
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import (AfterValidator, AwareDatetime, BaseModel, Field,
                       StringConstraints)
+from starlette.concurrency import run_in_threadpool
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
+import files
 import store
 from db import client, db, ensure_indexes
 from tokens import digest
@@ -21,6 +24,7 @@ Id = Annotated[str, StringConstraints(pattern='^[0-9a-f]{24}$')]
 Time = Annotated[AwareDatetime,
                  AfterValidator(lambda t: t.astimezone(timezone.utc))]
 Limit = Annotated[int, Query(ge=1, le=200)]
+Uploads = Annotated[list[UploadFile], File(alias='files')]
 Bearer = Annotated[HTTPAuthorizationCredentials | None,
                    Depends(HTTPBearer(auto_error=False))]
 
@@ -111,14 +115,18 @@ async def conflict(request, exc):
                  current=await store.full(exc.current))
 
 
-@app.post('/api/entries')
-async def create(data: NewEntry, token: Capture, response: Response):
-    entry, created = await store.create(data.model_dump(), token['_id'])
-    response.status_code = 201 if created else 200
+async def visible(entry, token):
     if {'read', 'write'} & set(token['scopes']):
         return await store.full(entry)
     return {k: v for k, v in store.detail(entry).items()
             if k in ('id', 'attachments')}
+
+
+@app.post('/api/entries')
+async def create(data: NewEntry, token: Capture, response: Response):
+    entry, created = await store.create(data.model_dump(), token['_id'])
+    response.status_code = 201 if created else 200
+    return await visible(entry, token)
 
 
 @app.get('/api/entries/{entry_id}')
@@ -153,6 +161,36 @@ async def restore(entry_id: Id, token: Write):
 async def history(entry_id: Id, token: Read, cursor: int | None = None,
                   limit: Limit = 40):
     return await store.history(entry_id, cursor, limit)
+
+
+@app.post('/api/entries/{entry_id}/attachments')
+async def attach(entry_id: Id, uploads: Uploads, token: Capture):
+    await store.get(entry_id)
+    saved = [await run_in_threadpool(files.save, u) for u in uploads]
+    return await visible(await store.attach(entry_id, saved), token)
+
+
+@app.delete('/api/entries/{entry_id}/attachments/{attachment_id}')
+async def detach(entry_id: Id, attachment_id: Id, token: Write):
+    return await store.full(await store.detach(entry_id, attachment_id))
+
+
+@app.get('/api/attachments/{attachment_id}')
+async def attachment(attachment_id: Id, token: Read):
+    a = await store.attachment(attachment_id)
+    safe = a['kind'] != 'file' and a['content_type'] != 'image/svg+xml'
+    return FileResponse(
+        files.original(a), media_type=a['content_type'],
+        filename=a['filename'], headers={'X-Content-Type-Options': 'nosniff'},
+        content_disposition_type='inline' if safe else 'attachment')
+
+
+@app.get('/api/attachments/{attachment_id}/thumbnail')
+async def thumbnail(attachment_id: Id, token: Read):
+    a = await store.attachment(attachment_id)
+    if not a['thumbnail']:
+        raise store.NotFound(attachment_id)
+    return FileResponse(files.thumbnail(a))
 
 
 @app.get('/api/trash')

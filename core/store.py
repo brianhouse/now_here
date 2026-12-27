@@ -144,6 +144,36 @@ async def set_deleted(entry_id, deleted):
     return await transact(change)
 
 
+async def attach(entry_id, attachments):
+    async def change(session):
+        entry = await get(entry_id, session)
+        return await save(entry, session, status={'state': 'queued'},
+                          attachments=entry['attachments'] + attachments)
+    return await transact(change)
+
+
+async def detach(entry_id, attachment_id):
+    async def change(session):
+        entry = await get(entry_id, session)
+        gone = [a for a in entry['attachments']
+                if a['id'] == ObjectId(attachment_id)]
+        if not gone:
+            raise NotFound(attachment_id)
+        return await save(
+            entry, session, status={'state': 'queued'},
+            attachments=[a for a in entry['attachments'] if a not in gone],
+            removed=entry.get('removed', []) + gone)
+    return await transact(change)
+
+
+async def attachment(attachment_id):
+    entry = await db.entries.find_one(
+        {'attachments.id': ObjectId(attachment_id)}, {'attachments.$': 1})
+    if not entry:
+        raise NotFound(attachment_id)
+    return entry['attachments'][0]
+
+
 async def history(entry_id, cursor, limit):
     entry = await get(entry_id)
     newest = min(cursor - 1 if cursor else entry['version'], entry['version'])
@@ -183,6 +213,8 @@ def summary(entry):
         **{k: entry[k] for k in ('time', 'offset', 'tags', 'type', 'format')},
         'preview': preview(entry['content']),
         'attachment_types': sorted({a['kind'] for a in entry['attachments']}),
+        'thumbnail': next((str(a['id']) for a in entry['attachments']
+                           if a['thumbnail']), None),
         'status': entry['status']['state']}
 
 
@@ -191,7 +223,11 @@ def detail(entry):
     return {
         **summary(entry),
         **{k: entry[k] for k in ('content', 'version', 'status', 'deleted',
-                                 'source', 'attachments')},
+                                 'source')},
+        'attachments': [
+            {'id': str(a['id']), **{k: a[k] for k in (
+                'kind', 'filename', 'content_type', 'size', 'thumbnail')}}
+            for a in entry['attachments']],
         'location': location and {
             'lat': location['coordinates'][1],
             'lon': location['coordinates'][0],

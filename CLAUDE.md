@@ -55,7 +55,7 @@ We are going to create a next-generation version.
 - Search results include snippets: highlighted matches from full-text search; vector-only matches fall back to the opening lines
 - Pins are one ordered list of entries and searches that can be reordered by hand; recents leave out pinned entries, and clients show the pins above them (decided 2026-12-25)
 - Metadata changes (pin, tags, and location) are separate from content edits: no version check, last write wins, and no history entry
-- Thumbnails (images and PDF first pages) are derivatives made by the worker
+- Thumbnails (images and PDF first pages) are derivatives that the API makes during the upload, so that they need no worker; a file that can't be read gets none (decided 2026-12-25)
 - Attachments are served with HTTP range support so audio can seek and stream (Starlette's `FileResponse` does this)
 - Edit history is paginated, newest first, and only `/entries/{id}/history` returns it (decided 2026-12-25)
 - Clients learn about worker results (tags, transcripts, and OCR) and edits from other devices by polling "changes since"
@@ -115,7 +115,7 @@ We are going to create a next-generation version.
 - All data lives in one gitignored `data/` folder in the repo root (decided 2026-12-16):
   - `data/mongo`: the `mongod` database files, bind-mounted into the container
   - `data/mongot`: the `mongot` search and vector indexes, rebuildable from Mongo
-  - `data/files`: originals and their derivatives
+  - `data/files`: `originals/` and `thumbnails/`, both named by attachment id; removing an attachment from an entry leaves its file on disk
   - `data/backup`: dumps from the backup routine (see Backups)
 - The files path stays configurable, so S3 is a later swap
 - `git clean -fdx` deletes `data/`, so never run it here
@@ -191,18 +191,25 @@ We are going to create a next-generation version.
 - The Notes replacement is an offline-first client of the same API (local store plus a queue of pending edits); entries arrive immediately, so the two-week wait goes away
 
 
-### Backups (proposed, undecided)
-- Current setup: every 4 hours, `mongodump` is tarred and uploaded to S3 as `nh_<day-of-month>.tar.gz`, plus Time Machine
-- Gaps in the current setup: files (`static/data`) aren't in the S3 copy; the day-of-month key keeps only about a month of history (unless bucket versioning is on); encryption is S3's default, with AWS-held keys; script output is discarded, so failures are silent
-- Backup routine (decided 2026-12-16, not built yet): runs periodically and writes a compressed `mongodump` to `data/backup/`, rotating old dumps, so Time Machine and the S3 backup both pick it up
+### Backups
+- `core/backup.py` (built 2026-12-25) writes a dump of the whole database to `data/backup`, one file per day, and keeps the newest 30
+- `backup.py test` restores the newest dump into a temporary container and checks each entry's versions and each file's checksum; `backup.py restore FILE` restores into an empty database
+- The dump comes first and the files second, so every file that the dump names is already on disk
+- Offsite copy: restic to S3, encrypted on the Mac before upload, with 30 daily, 12 weekly, and all monthly snapshots (decided 2026-12-25); it replaces the old system's tarball upload, and it runs when `config.yaml` has a `restic` repository and password
+- Schedule: every 4 hours from cron (the line is in `crontab.smp`); setup and restore steps are in `backup/README.md`
+- Still open: an alert when a backup fails
+
+The rest of this section is proposed, except where it says decided.
+
+- Old system's setup: every 4 hours, `mongodump` is tarred and uploaded to S3 as `nh_<day-of-month>.tar.gz`, plus Time Machine
+- Gaps in the old setup: files (`static/data`) aren't in the S3 copy; the day-of-month key keeps only about a month of history (unless bucket versioning is on); encryption is S3's default, with AWS-held keys; script output is discarded, so failures are silent
+- Backup routine (decided 2026-12-16): runs periodically and writes a compressed `mongodump` to `data/backup/`, rotating old dumps, so Time Machine and the S3 backup both pick it up
 - Exclude `data/mongo` and `data/mongot` from Time Machine and any cloud sync: live database files copy badly, and the dump is the backup
 - Keep Time Machine as the fast local restore; it covers `data/backup` and `data/files`
-- Replace the tarball upload with restic to S3: encrypted on the laptop before upload, incremental with no duplicate data, and snapshots with a retention policy (e.g. 30 daily, 12 weekly, and all monthly)
 - Back up `data/backup` and `data/files`; skip `data/mongot`, which is rebuildable
 - Alert when the last successful snapshot is more than a day old (e.g. an email to the to-do address)
 - Periodically run `restic check` and test-restore into a scratch database
 - Key safety: more than one restic key (`restic key add`), one in the password manager and one on paper; do one restore from another machine using only the paper key
-- Alternative to encrypted cloud backup: an unencrypted offsite copy on a drive at the studio, synced with `rsync` on visits (no key to lose, but only as current as the last visit)
 - Version history and soft deletes cover mistakes inside the system; backups cover losing the machine
 
 
@@ -304,11 +311,12 @@ The core replaces the stub and keeps its routes, so the desktop app and the inte
 
 1. Containers, `db.py`, config, and the token script (done 2026-12-25)
 2. Entries: create, edit, merge, history, trash, and `/changes` (done 2026-12-25)
-3. Attachments, with range support for audio
-4. Recents, pins, tags, places, streams, and keyword search; the desktop app can switch from the stub here
-5. Worker endpoints: find unprocessed entries, and write transcripts, tags, and vectors
-6. Backup routine, then migration of the old entries
-7. Search by meaning, which needs vectors from a worker first
+3. Attachments, with thumbnails, and range support for audio (done 2026-12-25)
+4. Backup routine, with a tested restore (done 2026-12-26; moved up 2026-12-25, because the Notes interface deletes each note after posting it)
+5. Recents, pins, tags, places, streams, keyword search, and the web app's session cookie; the desktop app can switch from the stub here
+6. Worker endpoints: find unprocessed entries, and write transcripts, tags, and vectors
+7. Migration of the old entries
+8. Search by meaning, which needs vectors from a worker first
 
 ## First steps
 

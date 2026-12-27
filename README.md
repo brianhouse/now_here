@@ -5,6 +5,7 @@ A personal journal and notes system, in the middle of a rebuild. This branch hol
 - `core/`: the API and its database settings ([details](core/README.md))
 - `interfaces/`: the desktop app, and the email, Notes, and reMarkable importers
 - `stub/`: a fake API with invented entries, which the interfaces use until the core is finished ([how to run it](stub/README.md))
+- `backup/`: how backups work ([details](backup/README.md)), plus the old system's scripts
 - `API.md` lists the endpoints, and `CLAUDE.md` holds the decisions and the build order
 
 ## Set up (once)
@@ -47,7 +48,25 @@ cd core
 venv/bin/uvicorn server:app --port 8766
 ```
 
-After you pull or change code, restart the API. If `requirements.txt` changed, run `venv/bin/pip install -r requirements.txt` first.
+### Start the API at boot
+
+`crontab.smp` has a line that starts the API when the Mac boots, and starts it again if it stops. It needs the containers, so turn on "Start at login" in the settings of OrbStack. Until the containers are ready, the line keeps trying. Its log is `data/api.log`.
+
+With that line in your crontab, don't start the API by hand. To restart it, for example after a code change:
+
+```
+kill $(lsof -ti tcp:8766 -s tcp:listen)
+```
+
+To stop it until the next boot:
+
+```
+pkill -f 'uvicorn server:app'
+```
+
+### After a code change
+
+Restart the API. If `requirements.txt` changed, run `venv/bin/pip install -r requirements.txt` first.
 
 ## Tokens
 
@@ -61,8 +80,19 @@ venv/bin/python tokens.py revoke email
 
 The scopes are `read`, `capture` (add entries only), `process` (for workers), and `write` (everything). If you lose a token, revoke it and create it again.
 
+## Back up
+
+From `core/`:
+
+```
+venv/bin/python backup.py
+venv/bin/python backup.py test
+```
+
+The first command saves the database and sends an encrypted copy to S3. The second proves that the newest backup can be restored. [backup/README.md](backup/README.md) covers the S3 setup, the schedule, and how to restore.
+
 ## Don't lose your data
 
 - Every entry is in `data/`, which git ignores. Never delete that folder, and never run `git clean -fdx` here.
-- There is no backup of the new database yet. Don't keep anything in it that you can't lose.
+- The database is only as safe as your last backup. Run one before you change anything big.
 - A copy of `data/mongo` isn't a safe backup while the containers run.
