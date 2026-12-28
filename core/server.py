@@ -55,7 +55,8 @@ def scope(needed):
     return Annotated[dict, Depends(check)]
 
 
-Read, Capture, Write = map(scope, ('read', 'capture', 'write'))
+Read, Capture, Process, Write = map(
+    scope, ('read', 'capture', 'process', 'write'))
 
 
 class Location(BaseModel):
@@ -89,6 +90,51 @@ class Meta(BaseModel):
     time: Time = None
     offset: int = None
     location: Location | None = None
+
+
+class Segment(BaseModel):
+    start: float
+    end: float
+    text: str
+
+
+class Text(BaseModel):
+    kind: Literal['ocr', 'transcript', 'extracted']
+    text: str
+    model: str | None = None
+    segments: list[Segment] = []
+
+
+class Working(BaseModel):
+    state: Literal['running', 'done']
+    step: str | None = None
+
+
+class Failed(BaseModel):
+    state: Literal['failed']
+    step: str
+    error: str
+
+
+class Metadata(BaseModel):
+    location: Location | None = None
+    time: Time | None = None
+    offset: int | None = None
+
+
+class Embedding(BaseModel):
+    model: str
+    vector: list[float] = Field(min_length=1)
+
+
+class Derived(BaseModel):
+    stamp: Id
+    status: Working | Failed = Field(None, discriminator='state')
+    attachments: dict[Id, Metadata] = None
+    tags: list[str] = None
+    type: str = None
+    type_confirmed: bool = None
+    embedding: Embedding = None
 
 
 class Search(BaseModel):
@@ -146,6 +192,11 @@ async def conflict(request, exc):
                  current=await store.full(exc.current))
 
 
+@app.exception_handler(store.Stale)
+def stale(request, exc):
+    return error(409, 'stale', 'entry changed since this stamp')
+
+
 async def visible(entry, token):
     if {'read', 'write'} & set(token['scopes']):
         return await store.full(entry)
@@ -199,6 +250,11 @@ async def restore(entry_id: Id, token: Write):
     return await store.full(await store.set_deleted(entry_id, False))
 
 
+@app.post('/api/entries/{entry_id}/reprocess')
+async def reprocess(entry_id: Id, token: Write):
+    return await store.full(await store.reprocess(entry_id))
+
+
 @app.get('/api/entries/{entry_id}/history')
 async def history(entry_id: Id, token: Read, cursor: int | None = None,
                   limit: Limit = 40):
@@ -233,6 +289,32 @@ async def thumbnail(attachment_id: Id, token: Read):
     if not a['thumbnail']:
         raise store.NotFound(attachment_id)
     return FileResponse(files.thumbnail(a))
+
+
+@app.get('/api/attachments/{attachment_id}/text')
+async def text(attachment_id: Id, token: Read):
+    a = await store.attachment(attachment_id)
+    if 'text' not in a:
+        raise store.NotFound(attachment_id)
+    return {k: a['text'][k] for k in ('kind', 'text', 'model', 'segments',
+                                      'in_content')}
+
+
+@app.put('/api/attachments/{attachment_id}/text')
+async def save_text(attachment_id: Id, data: Text, token: Process):
+    return store.work(await store.save_text(
+        attachment_id, data.model_dump(), token['_id']))
+
+
+@app.get('/api/unprocessed')
+async def unprocessed(token: Process, limit: Limit = 40):
+    return await store.unprocessed(limit)
+
+
+@app.patch('/api/entries/{entry_id}/derived')
+async def derive(entry_id: Id, data: Derived, token: Process):
+    fields = data.model_dump(include=data.model_fields_set)
+    return store.work(await store.derive(entry_id, fields))
 
 
 @app.get('/api/stream')

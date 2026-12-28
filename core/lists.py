@@ -13,6 +13,7 @@ RARE_SHARE = 0.2
 THRESHOLD = math.log(1 / RARE_SHARE) + 0.1
 QUOTED = re.compile(r'"([^"]+)"')
 LIVE = {'deleted': None}
+OCR_TAG = 'ocr'
 
 
 def tag_names(entry):
@@ -27,9 +28,15 @@ def local_date(entry):
     return (entry['time'] + timedelta(minutes=entry['offset'])).date()
 
 
-def contains(text, *fields):
-    pattern = {'$regex': re.escape(text), '$options': 'i'}
-    return {'$or': [{field: pattern} for field in fields]}
+def pattern(text):
+    return {'$regex': re.escape(text), '$options': 'i'}
+
+
+def anywhere(text):
+    return {'$or': [
+        {'content': pattern(text)}, {'tags.name': pattern(text)},
+        {'attachments': {'$elemMatch': {'text.in_content': False,
+                                        'text.text': pattern(text)}}}]}
 
 
 async def parse(q):
@@ -41,7 +48,7 @@ async def parse(q):
         'tags.name', LIVE | {'tags.name': {'$in': plain}})
     tags = [t for t in plain if t in used]
     words = [t for t in plain if t not in used] + QUOTED.findall(q)
-    clauses = [LIVE] + [contains(w, 'content', 'tags.name') for w in words]
+    clauses = [LIVE] + [anywhere(w) for w in words]
     if tags:
         clauses.append({'tags.name': {'$in': tags}})
     if required:
@@ -75,7 +82,7 @@ async def rarity(name):
 async def smart(origin, active):
     if origin:
         mine = {name: factor for name, factor in factors(origin).items()
-                if not active or name in active}
+                if (name in active if active else name != OCR_TAG)}
     else:
         mine = dict.fromkeys(active, 1)
     weights = {name: await rarity(name) for name in mine}
@@ -108,7 +115,7 @@ async def stream(like, tags, q, start, end, place, text, cursor, limit):
         query, wanted, match = LIVE, set(), lambda entry: []
 
     places = await store.places()
-    words = [contains(word, 'content') for word in (text or '').split()]
+    words = [{'content': pattern(word)} for word in (text or '').split()]
     fields = ('time', 'offset', 'tags', 'location')
     matched = {}
     async for entry in db.entries.find({'$and': [query, *words]}, fields):

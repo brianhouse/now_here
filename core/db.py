@@ -18,6 +18,8 @@ async def ensure_indexes():
     await db.entries.create_index('links')
     await db.entries.create_index('attachments.id')
     await db.entries.create_index('deleted')
+    await db.entries.create_index([('status.state', ASCENDING),
+                                   ('stamp', ASCENDING)])
     await db.entries.create_index('change', unique=True)
     await db.versions.create_index(
         [('entry', ASCENDING), ('version', DESCENDING)], unique=True)

@@ -127,12 +127,13 @@ We are going to create a next-generation version.
 ### Processing pipeline
 - The API saves the entry immediately and marks it queued; workers do the slow work
 - Workers are separate local clients of the API, not part of the core: they talk only to the API, never to Mongo
+- One worker program in `worker/` at the repo root, with no subfolders (decided 2026-12-27, not built): `worker.py` finds entries and runs the steps in order, with one file per step (`pdf.py`, `ocr.py`, `transcribe.py`, `tag.py`, and `embed.py`), one `config.yaml` (`api` and `token`), and one `venv`. The steps depend on each other: tagging a recording needs its transcript first
 - Worker steps: PDF text extraction (PyMuPDF), OCR for reMarkable PDFs only (Ollama vision model), transcription, embedding, and tagging
 - Workers find work through an API query for unprocessed entries; no job queue (no Celery, Redis, or Mongo queue)
 - A worker processes an entry only once it has been untouched for about a minute
 - Workers send only results, never an edit of the content, through the API; the API itself adds OCR text to the content (see Text from attachments)
 - Tags, embeddings, and other results about the entry are conditional on its work stamp; stale results are discarded and the entry is reprocessed
-- The work stamp is separate from the version number: it changes on a content edit, when an attachment is added or removed, and on a reprocess. The version alone misses attachment changes. Adding OCR text doesn't change it, so that an entry doesn't requeue itself (proposed 2026-12-25)
+- The work stamp is separate from the version number: it changes on a content edit, when an attachment is added or removed, and on a reprocess. The version alone misses attachment changes. Adding OCR text doesn't change it, so that an entry doesn't requeue itself (built 2026-12-27)
 - Each vector stores the name of the model that made it, so a model change means a clean re-embed
 - Transcripts keep timestamps
 - Voice commands (append, edit, and check off) are interpreted by the assistant, not the worker: the worker transcribes a command-type recording and hands it to the assistant, which turns it into a proposal (a full content edit)
@@ -143,7 +144,7 @@ We are going to create a next-generation version.
 - If the entry has no text, the OCR text becomes its content; if it has text, the OCR text is added to the end (decided 2026-12-25)
 - An entry gets the tag `ocr` when OCR text is added to it (decided 2026-12-25)
 - In the content, OCR text sits between `<ocr>` and `</ocr>` (decided 2026-12-25)
-- The rest of this section is proposed (2026-12-25):
+- The rest of this section is proposed (2026-12-25); the API's part was built 2026-12-27, and the worker and desktop parts were not:
   - The worker sends the text to the attachment, and the API adds it to the content, so a worker's token can't edit or replace content
   - The addition is a normal version, recorded under the worker's name
   - The API adds the tag in the same write as the text, as a manual tag, not an auto-generated one: regenerating tags doesn't drop it, and once removed by hand it doesn't come back
@@ -177,7 +178,7 @@ We are going to create a next-generation version.
 - Location is per entry: the capturing device (phone, watch, or web) attaches its location at capture; no continuous GPS track
 - Images keep their EXIF; the worker reads GPS, capture time, and UTC offset (`OffsetTimeOriginal`) from each image and stores them on the attachment
 - Upload paths must preserve photo location (the iOS share sheet and some photo pickers strip it)
-- An entry's location, in order of precedence: set explicitly, from a photo's EXIF, or from the device at capture
+- An entry's location, in order of precedence: set explicitly, from a photo's EXIF, or from the device at capture (not built: a photo's location stays on the photo for now)
 - A location gives the entry's timezone (via a location-to-timezone lookup), as does a photo's EXIF offset
 
 ### Editing and sync
@@ -316,7 +317,7 @@ The core replaces the stub and keeps its routes, so the desktop app and the inte
 3. Attachments, with thumbnails, and range support for audio (done 2026-12-25)
 4. Backup routine, with a tested restore (done 2026-12-26; moved up 2026-12-25, because the Notes interface deletes each note after posting it)
 5. Recents, pins, tags, places, streams, and keyword search; the desktop app can switch from the stub now (done 2026-12-27)
-6. Worker endpoints: find unprocessed entries, and write transcripts, tags, and vectors
+6. Worker endpoints: find unprocessed entries, and write transcripts, tags, and vectors (done 2026-12-27; the worker itself is separate and not built)
 7. Migration of the old entries
 8. Search by meaning, which needs vectors from a worker first
 

@@ -17,13 +17,14 @@ A first pass at scoping the core API endpoints. The decisions behind them are in
 ## Entries
 - `GET /entries` (read): recent entries as summaries, without the pinned ones (see Pins); params `cursor` and `limit`
 - `GET /entries/search` (read): search, returning summaries, newest first, plus `mode_used`; params `q`, `cursor`, and `limit`
-  - in `q`, a word that is a tag finds entries with that tag (several tags: any of them), `+tag` requires a tag, `-tag` excludes it, and other words and `"quoted phrases"` must all be in the text or the tags
+  - in `q`, a word that is a tag finds entries with that tag (several tags: any of them), `+tag` requires a tag, `-tag` excludes it, and other words and `"quoted phrases"` must all be in the text, the tags, or the text inside an attached PDF
   - the rest of this list comes with search by meaning (step 8), along with snippets and scores
   - `mode` is optional: `hybrid` by default, or `keyword` or `semantic` as an override (for the assistant and debugging)
   - if embeddings are unavailable (Ollama down), falls back to keyword and says so in the response
   - filters: `from`, `to`, `place` or `near` (lat, lon, and radius), `tags`, `type`, `source`, and `has_attachments`
 - `GET /entries/{id}` (read): the full entry: content, metadata, attachments, links, backlinks, version number, and processing status; no version history
-  - processing status is one of `queued`, `running`, `done`, or `failed`; on failure it names the step and the error, e.g. `{"status": "failed", "step": "transcribe", "error": "..."}`
+  - `status` has a `state`: `queued`, `running`, `done`, or `failed`; on failure it names the step and the error, e.g. `{"state": "failed", "step": "transcribe", "error": "..."}`
+  - `type_confirmed` is true if a person or a spoken tag set the type, false for a worker's guess, and null if nothing set it
 - `GET /entries/{id}/similar` (read): entries closest by meaning
 - `POST /entries` (capture): create; JSON only, and files go in a second call (see Attachments)
   - body: `id` (optional, client-generated), `content`, `tags`, `type`, `time`, `offset`, `location`, `source`, and `source_id`
@@ -37,14 +38,16 @@ A first pass at scoping the core API endpoints. The decisions behind them are in
 - `POST /entries/{id}/restore` (write): undo a soft delete
 - `GET /trash` (read): soft-deleted entries
 - `GET /entries/{id}/history` (read): versions, newest first, paginated; the only route that returns history; each version has `version`, `time`, `author` (the name of the token that made it), and `content`
-- `POST /entries/{id}/reprocess` (write; comes with the workers, step 6): re-run processing; a failed entry resumes from the step that failed
+- `POST /entries/{id}/reprocess` (write): queue the entry again; a failed entry keeps the attachment texts that it already has, and any other entry gets them all made again
 
 ## Attachments
 - `POST /entries/{id}/attachments` (capture): upload one or more files (multipart, each in a field named `files`); saves all of them or none
   - returns the full entry, but a token with only `capture` gets just `id` and `attachments`
 - Each attachment has `id`, `kind` (`image`, `audio`, `video`, `pdf`, or `file`), `filename`, `content_type`, `size`, and `thumbnail` (true or false); summaries have `thumbnail`, the id of the first attachment that has one
+  - in a full entry, each one also has `transcript` (its text, if that text isn't in the entry's content) and `metadata` (`location`, `time`, and `offset` from a photo's EXIF)
 - `GET /attachments/{id}` (read): the original file, with HTTP range support
 - `GET /attachments/{id}/thumbnail` (read): a WebP of up to 600 pixels (images and PDF first pages)
+- `GET /attachments/{id}/text` (read): its text, with `kind`, `text`, `model`, `segments`, and `in_content`; `404` if it has none
 - `DELETE /entries/{id}/attachments/{attachment_id}` (write): remove an attachment from the entry; its file stays on disk
 
 ## Streams
@@ -60,17 +63,27 @@ A first pass at scoping the core API endpoints. The decisions behind them are in
 - `DELETE /pins/{id}` (write): unpin an entry or a search
 - An entry is pinned with `PATCH /entries/{id}`
 
-## Workers (proposed 2026-12-25)
+## Workers
 - A worker's token holds `read` plus `process`
-- `GET /unprocessed` (process): queued entries untouched for about a minute, oldest first, each with its work `stamp`, `source`, and attachments, which tell the worker what steps to run (OCR only for PDFs with source `remarkable`)
-- `PUT /attachments/{id}/text` (process): save an attachment's text; body `kind` (`ocr`, `transcript`, or `extracted`), `text`, `model`, and `segments` (timestamps, for audio)
+- `GET /unprocessed` (process): entries that need work and that nobody has changed for a minute, oldest first; param `limit`
+  - each item has `id`, `stamp`, `source`, `type`, `status`, and `attachments`, which tell the worker what steps to run (OCR only for PDFs with source `remarkable`); the content comes from `GET /entries/{id}`
+  - each attachment has `text_done`: false if it has no text yet, or if a reprocess asks for new text
+  - there is no cursor, because an entry leaves the list once it is `done` or `failed`; ask again until the list is empty
+  - `running` entries are in the list too, so that an entry isn't lost when the worker stops halfway; this assumes one worker at a time
+- `PUT /attachments/{id}/text` (process): save an attachment's text; body `kind` (`ocr`, `transcript`, or `extracted`), `text`, `model`, and `segments` (for audio: a list of `start`, `end`, and `text`, in seconds)
   - `extracted` text (already inside a PDF) stays on the attachment only
   - for `ocr` and `transcript`, the first time, the API also adds the text to the end of the entry's content, or makes it the content if the entry is empty; this creates a version; OCR text goes in between `<ocr>` and `</ocr>` lines, and also adds the `ocr` tag and sets the entry's format to markdown
   - later calls replace only the text on the attachment, never the content; empty text adds nothing
   - needs no stamp, because the result depends only on the file
 - `PATCH /entries/{id}/derived` (process): write the other results; never touches content
-  - body: `stamp`, plus any of `status` (with the step and error on failure), attachment metadata from EXIF, auto `tags`, a guessed `type` (stored as unconfirmed), and `embedding` (with the model name)
-  - returns `409` if the stamp is old; the result is discarded and the entry stays queued
+  - body: `stamp`, plus any of:
+    - `status`: `state` (`running`, `done`, or `failed`) and `step`; `failed` needs `step` and `error`
+    - `tags`: replaces the auto tags, and leaves manual tags alone
+    - `type`: a guess, stored with `type_confirmed: false`; add `type_confirmed: true` for a spoken tag; ignored if the entry's type is already confirmed
+    - `attachments`: by attachment id, the `location`, `time`, and `offset` from a photo's EXIF; stored on the attachment only
+    - `embedding`: `model` and `vector`
+  - returns `409` (`stale`) if the stamp is old; nothing is saved, and the entry stays queued
+- Both writes return the same fields as an item in `GET /unprocessed`
 - A guessed type is confirmed or corrected with `PATCH /entries/{id}`
 
 ## Sync

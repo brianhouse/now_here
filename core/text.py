@@ -19,6 +19,11 @@ def preview(content):
     return LINE_MARKUP.sub('', first)[:90]
 
 
+def add_block(content, text, ocr):
+    block = f'<ocr>\n\n{text}\n\n</ocr>' if ocr else text
+    return '\n\n'.join(filter(None, (content, block)))
+
+
 def reverse_patch(old, new):
     return dmp.patch_toText(dmp.patch_make(new, old))
 

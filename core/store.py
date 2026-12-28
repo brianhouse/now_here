@@ -1,13 +1,15 @@
 import math
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 from bson import ObjectId
+from bson.binary import Binary, BinaryVectorDtype
 from pymongo import DESCENDING, ReturnDocument
 
 from db import client, db
-from text import links, merge, preview, reverse_patch, rewind
+from text import add_block, links, merge, preview, reverse_patch, rewind
 
 EARTH_RADIUS = 6371000
+SETTLE = timedelta(minutes=1)
 
 
 class NotFound(Exception):
@@ -20,6 +22,10 @@ class Conflict(Exception):
         self.yours = yours
 
 
+class Stale(Exception):
+    pass
+
+
 def now():
     return datetime.now(timezone.utc).replace(microsecond=0)
 
@@ -28,10 +34,33 @@ def tag_names(tags):
     return list(dict.fromkeys(t.strip().lower() for t in tags if t.strip()))
 
 
+def merge_tags(manual, auto):
+    return ([{'name': t, 'auto': False} for t in manual]
+            + [{'name': t, 'auto': True} for t in auto if t not in manual])
+
+
+def names(entry, auto):
+    return [t['name'] for t in entry['tags'] if t['auto'] == auto]
+
+
 def point(location):
     return location and {
         'type': 'Point', 'coordinates': [location['lon'], location['lat']],
         'accuracy': location['accuracy']}
+
+
+def lat_lon(point):
+    return point and {'lat': point['coordinates'][1],
+                      'lon': point['coordinates'][0],
+                      'accuracy': point['accuracy']}
+
+
+def queued():
+    return {'status': {'state': 'queued'}, 'stamp': ObjectId()}
+
+
+def stamp(entry):
+    return str(entry.get('stamp', entry['_id']))
 
 
 async def transact(change):
@@ -92,15 +121,14 @@ async def save(entry, session, **fields):
     return entry
 
 
-async def save_version(entry, content, author, session):
+async def save_version(entry, content, author, session, **fields):
     version = entry['version'] + 1
     await db.versions.insert_one({
         'entry': entry['_id'], 'version': version, 'time': now(),
         'author': author, 'patch': reverse_patch(entry['content'], content)
     }, session=session)
     return await save(entry, session, content=content, version=version,
-                      links=[ObjectId(i) for i in links(content)],
-                      status={'state': 'queued'})
+                      links=[ObjectId(i) for i in links(content)], **fields)
 
 
 async def versions(entry, oldest, session=None):
@@ -129,15 +157,16 @@ async def create(data, author):
             return existing, False
         entry = {
             '_id': entry_id, 'content': '', 'format': 'markdown',
-            'tags': [{'name': t, 'auto': False}
-                     for t in tag_names(data['tags'])],
-            'type': data['type'], 'time': data['time'] or now(),
-            'offset': data['offset'], 'location': point(data['location']),
+            'tags': merge_tags(tag_names(data['tags']), []),
+            'type': data['type'],
+            'type_confirmed': True if data['type'] != 'text' else None,
+            'time': data['time'] or now(), 'offset': data['offset'],
+            'location': point(data['location']),
             'source': data['source'], 'source_id': data['source_id'],
             'attachments': [], 'version': 0, 'pinned': False,
             'deleted': None}
-        return await save_version(entry, data['content'], author,
-                                  session), True
+        return await save_version(entry, data['content'], author, session,
+                                  **queued()), True
     return await transact(change)
 
 
@@ -154,7 +183,8 @@ async def update_content(entry_id, content, base_version, author):
             if text is None:
                 raise Conflict(entry, content)
         if text != entry['content']:
-            entry = await save_version(entry, text, author, session)
+            entry = await save_version(entry, text, author, session,
+                                       **queued())
         return entry, merged
     return await transact(change)
 
@@ -171,10 +201,10 @@ async def update_meta(entry_id, data):
         entry = await get(entry_id, session)
         fields = dict(data)
         if 'tags' in data:
-            names = tag_names(data['tags'])
-            fields['tags'] = [{'name': t, 'auto': False} for t in names] + [
-                t for t in entry['tags']
-                if t['auto'] and t['name'] not in names]
+            fields['tags'] = merge_tags(tag_names(data['tags']),
+                                        names(entry, auto=True))
+        if 'type' in data:
+            fields['type_confirmed'] = True
         if 'location' in data:
             fields['location'] = point(data['location'])
         was = entry.get('pinned', False)
@@ -212,7 +242,7 @@ async def set_deleted(entry_id, deleted):
 async def attach(entry_id, attachments):
     async def change(session):
         entry = await get(entry_id, session)
-        return await save(entry, session, status={'state': 'queued'},
+        return await save(entry, session, **queued(),
                           attachments=entry['attachments'] + attachments)
     return await transact(change)
 
@@ -225,7 +255,7 @@ async def detach(entry_id, attachment_id):
         if not gone:
             raise NotFound(attachment_id)
         return await save(
-            entry, session, status={'state': 'queued'},
+            entry, session, **queued(),
             attachments=[a for a in entry['attachments'] if a not in gone],
             removed=entry.get('removed', []) + gone)
     return await transact(change)
@@ -237,6 +267,79 @@ async def attachment(attachment_id):
     if not entry:
         raise NotFound(attachment_id)
     return entry['attachments'][0]
+
+
+async def unprocessed(limit):
+    settled = ObjectId.from_datetime(now() - SETTLE)
+    found = await db.entries.find({
+        'deleted': None, 'status.state': {'$in': ['queued', 'running']},
+        'stamp': {'$not': {'$gt': settled}}
+    }).sort('stamp').limit(limit).to_list()
+    return {'items': [work(e) for e in found]}
+
+
+async def reprocess(entry_id):
+    async def change(session):
+        entry = await get(entry_id, session)
+        if entry['status']['state'] != 'failed':
+            for a in entry['attachments']:
+                if 'text' in a:
+                    a['text']['redo'] = True
+        return await save(entry, session, **queued())
+    return await transact(change)
+
+
+async def save_text(attachment_id, data, author):
+    wanted = ObjectId(attachment_id)
+    text, ocr = data['text'].strip(), data['kind'] == 'ocr'
+
+    async def change(session):
+        entry = await db.entries.find_one({'attachments.id': wanted},
+                                          session=session)
+        if not entry:
+            raise NotFound(attachment_id)
+        a = next(a for a in entry['attachments'] if a['id'] == wanted)
+        used = a.get('text', {}).get('in_content', False)
+        add = bool(text) and data['kind'] != 'extracted' and not used
+        a['text'] = data | {'in_content': used or add}
+        if not add:
+            return await save(entry, session)
+        fields = {}
+        if ocr:
+            manual = tag_names([*names(entry, auto=False), 'ocr'])
+            fields = {'format': 'markdown',
+                      'tags': merge_tags(manual, names(entry, auto=True))}
+        return await save_version(
+            entry, add_block(entry['content'], text, ocr), author, session,
+            **fields)
+    return await transact(change)
+
+
+async def derive(entry_id, data):
+    async def change(session):
+        entry = await get(entry_id, session)
+        if data['stamp'] != stamp(entry):
+            raise Stale(entry_id)
+        fields = {}
+        if 'status' in data:
+            fields['status'] = {k: v for k, v in data['status'].items() if v}
+        if 'tags' in data:
+            fields['tags'] = merge_tags(names(entry, auto=False),
+                                        tag_names(data['tags']))
+        if 'type' in data and not entry.get('type_confirmed'):
+            fields |= {'type': data['type'],
+                       'type_confirmed': data.get('type_confirmed', False)}
+        if 'embedding' in data:
+            fields['embedding'] = {
+                'model': data['embedding']['model'],
+                'vector': Binary.from_vector(data['embedding']['vector'],
+                                             BinaryVectorDtype.FLOAT32)}
+        for a in entry['attachments']:
+            if metadata := data.get('attachments', {}).get(str(a['id'])):
+                a['metadata'] = metadata | {
+                    'location': point(metadata['location'])}
+        return await save(entry, session, **fields)
+    return await transact(change)
 
 
 async def history(entry_id, cursor, limit):
@@ -276,21 +379,40 @@ def summary(entry):
         'status': entry['status']['state']}
 
 
+def file_info(attachment):
+    return {'id': str(attachment['id']), **{k: attachment[k] for k in (
+        'kind', 'filename', 'content_type', 'size', 'thumbnail')}}
+
+
+def file_detail(attachment):
+    text, metadata = attachment.get('text'), attachment.get('metadata')
+    return {
+        **file_info(attachment),
+        'transcript': text['text'] if text and not text['in_content']
+        else None,
+        'metadata': metadata and metadata | {
+            'location': lat_lon(metadata['location'])}}
+
+
+def work(entry):
+    return {
+        'id': str(entry['_id']), 'stamp': stamp(entry),
+        **{k: entry[k] for k in ('source', 'type', 'status')},
+        'attachments': [
+            {**file_info(a),
+             'text_done': 'text' in a and not a['text'].get('redo', False)}
+            for a in entry['attachments']]}
+
+
 def detail(entry, places):
-    location = entry['location']
     return {
         **summary(entry),
         **{k: entry[k] for k in ('content', 'version', 'status', 'deleted',
                                  'source')},
-        'attachments': [
-            {'id': str(a['id']), **{k: a[k] for k in (
-                'kind', 'filename', 'content_type', 'size', 'thumbnail')}}
-            for a in entry['attachments']],
-        'place': place_name(location, places),
-        'location': location and {
-            'lat': location['coordinates'][1],
-            'lon': location['coordinates'][0],
-            'accuracy': location['accuracy']},
+        'type_confirmed': entry.get('type_confirmed'),
+        'attachments': [file_detail(a) for a in entry['attachments']],
+        'place': place_name(entry['location'], places),
+        'location': lat_lon(entry['location']),
         'links': [str(i) for i in entry['links']]}
 
 
