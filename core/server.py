@@ -26,6 +26,7 @@ Time = Annotated[AwareDatetime,
                  AfterValidator(lambda t: t.astimezone(timezone.utc))]
 Tag = Annotated[str, StringConstraints(strip_whitespace=True, to_lower=True,
                                        min_length=1)]
+Step = Annotated[str, StringConstraints(pattern='^[a-z_]+$')]
 Limit = Annotated[int, Query(ge=1, le=200)]
 Uploads = Annotated[list[UploadFile], File(alias='files')]
 Bearer = Annotated[HTTPAuthorizationCredentials | None,
@@ -127,9 +128,15 @@ class Embedding(BaseModel):
     vector: list[float] = Field(min_length=1)
 
 
+class Run(BaseModel):
+    step: Step
+    model: str | None
+
+
 class Derived(BaseModel):
     stamp: Id
     status: Working | Failed = Field(None, discriminator='state')
+    steps: list[Run] = None
     attachments: dict[Id, Metadata] = None
     tags: list[str] = None
     type: str = None
@@ -307,8 +314,9 @@ async def save_text(attachment_id: Id, data: Text, token: Process):
 
 
 @app.get('/api/unprocessed')
-async def unprocessed(token: Process, limit: Limit = 40):
-    return await store.unprocessed(limit)
+async def unprocessed(token: Process, step: Step | None = None,
+                      model: str | None = None, limit: Limit = 40):
+    return await store.unprocessed(step, model, limit)
 
 
 @app.patch('/api/entries/{entry_id}/derived')

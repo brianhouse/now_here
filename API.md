@@ -24,6 +24,7 @@ A first pass at scoping the core API endpoints. The decisions behind them are in
   - filters: `from`, `to`, `place` or `near` (lat, lon, and radius), `tags`, `type`, `source`, and `has_attachments`
 - `GET /entries/{id}` (read): the full entry: content, metadata, attachments, links, backlinks, version number, and processing status; no version history
   - `status` has a `state`: `queued`, `running`, `done`, or `failed`; on failure it names the step and the error, e.g. `{"state": "failed", "step": "transcribe", "error": "..."}`
+  - `steps` lists every finished run of a worker step, oldest first, e.g. `{"step": "tag", "model": "...", "time": "...", "version": 3}`; `version` is the version of the content at that moment. Runs are only ever added, and a step that isn't in the list never ran
   - `type_confirmed` is true if a person or a spoken tag set the type, false for a worker's guess, and null if nothing set it
 - `GET /entries/{id}/similar` (read): entries closest by meaning
 - `POST /entries` (capture): create; JSON only, and files go in a second call (see Attachments)
@@ -65,11 +66,12 @@ A first pass at scoping the core API endpoints. The decisions behind them are in
 
 ## Workers
 - A worker's token holds `read` plus `process`
-- `GET /unprocessed` (process): entries that need work and that nobody has changed for a minute, oldest first; param `limit`
-  - each item has `id`, `stamp`, `source`, `type`, `status`, and `attachments`, which tell the worker what steps to run (OCR only for PDFs with source `remarkable`); the content comes from `GET /entries/{id}`
+- `GET /unprocessed` (process): entries that need work and that nobody has changed for a minute, oldest first; params `limit`, `step`, and `model`
+  - each item has `id`, `stamp`, `source`, `type`, `status`, `steps`, and `attachments`, which tell the worker what steps to run (OCR only for PDFs with source `remarkable`); the content comes from `GET /entries/{id}`
   - each attachment has `text_done`: false if it has no text yet, or if a reprocess asks for new text
   - there is no cursor, because an entry leaves the list once it is `done` or `failed`; ask again until the list is empty
   - `running` entries are in the list too, so that an entry isn't lost when the worker stops halfway; this assumes one worker at a time
+  - with `step`, it lists finished entries that have no run of that step; add `model` to include the ones whose newest run of it used a different model. Run only that step on them, ignore `text_done`, and send the run; that takes the entry off the list
 - `PUT /attachments/{id}/text` (process): save an attachment's text; body `kind` (`ocr`, `transcript`, or `extracted`), `text`, `model`, and `segments` (for audio: a list of `start`, `end`, and `text`, in seconds)
   - `extracted` text (already inside a PDF) stays on the attachment only
   - for `ocr` and `transcript`, the first time, the API also adds the text to the end of the entry's content, or makes it the content if the entry is empty; this creates a version; OCR text goes in between `<ocr>` and `</ocr>` lines, and also adds the `ocr` tag and sets the entry's format to markdown
@@ -78,6 +80,7 @@ A first pass at scoping the core API endpoints. The decisions behind them are in
 - `PATCH /entries/{id}/derived` (process): write the other results; never touches content
   - body: `stamp`, plus any of:
     - `status`: `state` (`running`, `done`, or `failed`) and `step`; `failed` needs `step` and `error`
+    - `steps`: the steps that ran, in order, e.g. `[{"step": "ocr", "model": null}, {"step": "tag", "model": "model-name"}]`; the API adds them to the end of the entry's list, with the time and the version. Send a step once it has finished for the whole entry, even if it found nothing; `model` is null if there was nothing for it to do (OCR on an entry with no PDF)
     - `tags`: replaces the auto tags, and leaves manual tags alone
     - `type`: a guess, stored with `type_confirmed: false`; add `type_confirmed: true` for a spoken tag; ignored if the entry's type is already confirmed
     - `attachments`: by attachment id, the `location`, `time`, and `offset` from a photo's EXIF; stored on the attachment only

@@ -135,6 +135,7 @@ We are going to create a next-generation version.
 - Tags, embeddings, and other results about the entry are conditional on its work stamp; stale results are discarded and the entry is reprocessed
 - The work stamp is separate from the version number: it changes on a content edit, when an attachment is added or removed, and on a reprocess. The version alone misses attachment changes. Adding OCR text doesn't change it, so that an entry doesn't requeue itself (built 2026-12-27)
 - Each vector stores the name of the model that made it, so a model change means a clean re-embed
+- Each entry keeps a running list of the worker steps that ran on it, as its provenance: step, model, time, and content version (decided 2026-12-28). A failed run isn't in the list; it shows in the status. So "ran and found nothing" differs from "never ran", and after a new step or a model change the worker can ask for only the entries that need it
 - Transcripts keep timestamps
 - Voice commands (append, edit, and check off) are interpreted by the assistant, not the worker: the worker transcribes a command-type recording and hands it to the assistant, which turns it into a proposal (a full content edit)
 

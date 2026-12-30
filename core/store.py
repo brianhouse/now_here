@@ -269,11 +269,22 @@ async def attachment(attachment_id):
     return entry['attachments'][0]
 
 
-async def unprocessed(limit):
+def lacking(step, model):
+    missing = [{'steps.step': {'$ne': step}}]
+    if model:
+        runs = {'$filter': {'input': {'$ifNull': ['$steps', []]},
+                            'cond': {'$eq': ['$$this.step', step]}}}
+        newest = {'$last': {'$map': {'input': runs, 'in': '$$this.model'}}}
+        missing.append({'$expr': {'$not': {'$in': [newest, [model, None]]}}})
+    return {'status.state': 'done', '$or': missing}
+
+
+async def unprocessed(step, model, limit):
     settled = ObjectId.from_datetime(now() - SETTLE)
     found = await db.entries.find({
-        'deleted': None, 'status.state': {'$in': ['queued', 'running']},
-        'stamp': {'$not': {'$gt': settled}}
+        'deleted': None, 'stamp': {'$not': {'$gt': settled}},
+        **(lacking(step, model) if step
+           else {'status.state': {'$in': ['queued', 'running']}})
     }).sort('stamp').limit(limit).to_list()
     return {'items': [work(e) for e in found]}
 
@@ -323,6 +334,10 @@ async def derive(entry_id, data):
         fields = {}
         if 'status' in data:
             fields['status'] = {k: v for k, v in data['status'].items() if v}
+        if 'steps' in data:
+            fields['steps'] = entry.get('steps', []) + [
+                run | {'time': now(), 'version': entry['version']}
+                for run in data['steps']]
         if 'tags' in data:
             fields['tags'] = merge_tags(names(entry, auto=False),
                                         tag_names(data['tags']))
@@ -398,6 +413,7 @@ def work(entry):
     return {
         'id': str(entry['_id']), 'stamp': stamp(entry),
         **{k: entry[k] for k in ('source', 'type', 'status')},
+        'steps': entry.get('steps', []),
         'attachments': [
             {**file_info(a),
              'text_done': 'text' in a and not a['text'].get('redo', False)}
@@ -410,6 +426,7 @@ def detail(entry, places):
         **{k: entry[k] for k in ('content', 'version', 'status', 'deleted',
                                  'source')},
         'type_confirmed': entry.get('type_confirmed'),
+        'steps': entry.get('steps', []),
         'attachments': [file_detail(a) for a in entry['attachments']],
         'place': place_name(entry['location'], places),
         'location': lat_lon(entry['location']),
