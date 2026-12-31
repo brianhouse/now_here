@@ -89,9 +89,17 @@ const searchRowHtml = p => `
     <div class="r2"><span class="p">“${escape(p.q)}”</span></div>
   </div>`
 
+const searchPin = q => state.pinned.items.find(i => i.kind === 'search' && i.q === q)
+
+const searchPinHtml = q => {
+  const pinned = searchPin(q)
+  return `<a href="#" class="glyph pin-search" data-q="${escape(q)}" title="${pinned ? 'unpin' : 'pin'}">${pinned ? '▲' : '△'}</a>`
+}
+
 const renderPinned = () => {
   $('#pinned').innerHTML = state.pinned.items
     .map(i => i.kind === 'search' ? searchRowHtml(i) : rowHtml(i, i.pin)).join('')
+  for (const pin of $$('.pin-search')) pin.outerHTML = searchPinHtml(pin.dataset.q)
   markSelected()
 }
 
@@ -100,11 +108,19 @@ const loadPinned = async () => {
   renderPinned()
 }
 
+const toggleSearchPin = async q => {
+  const pinned = searchPin(q)
+  state.pinned = await (pinned ? api.unpin(pinned.pin) : api.pinSearch(q))
+  renderPinned()
+}
+
 const renderList = () => {
   const { q, rows } = state.sidebar
   $('#list-head').innerHTML = q
-    ? `results for “${escape(q)}” · <a href="#search/${encodeURIComponent(q)}">≡ stream</a> · ` +
-      '<a href="#" class="pin-search">pin</a> · <a href="#" class="clear-search">clear</a>'
+    ? `<span class="q">“${escape(q)}”</span>` +
+      `<a href="#search/${encodeURIComponent(q)}" class="glyph" title="stream">≡</a>` +
+      searchPinHtml(q) +
+      '<a href="#" class="glyph clear-search" title="clear">×</a>'
     : ''
   $('#list').innerHTML = rows.map(s => rowHtml(s)).join('') ||
     '<div class="row"><span class="p" style="color: var(--dim)">nothing found</span></div>'
@@ -257,7 +273,7 @@ const renderHead = () => {
       `<a class="chip${view.active.has(t) ? '' : ' off'}" data-tag="${escape(t)}">${escape(t)}</a>`).join('')
     $('#stream-head').innerHTML = (chips ? `<div class="chips">${chips}</div>` : '<span class="count">no tags</span>') + count
   } else if (view.kind === 'search') {
-    $('#stream-head').innerHTML = `<div class="chips">search: “${escape(view.q)}”</div>${count}<a href="#" class="pin-search" data-q="${escape(view.q)}">pin</a>`
+    $('#stream-head').innerHTML = `<div class="chips">search: “${escape(view.q)}”</div>${count}${searchPinHtml(view.q)}`
   } else if (view.kind === 'new') {
     $('#stream-head').innerHTML = 'new entry'
   } else {
@@ -943,8 +959,7 @@ const wire = () => {
     }
     if (ev.target.matches('.pin-search')) {
       ev.preventDefault()
-      await api.pinSearch(state.sidebar.q)
-      return loadPinned()
+      return toggleSearchPin(ev.target.dataset.q)
     }
     if (ev.target.matches('.clear-search')) {
       ev.preventDefault()
@@ -983,8 +998,7 @@ const wire = () => {
   $('#stream-head').addEventListener('click', async ev => {
     if (ev.target.matches('.pin-search')) {
       ev.preventDefault()
-      await api.pinSearch(ev.target.dataset.q)
-      return loadPinned()
+      return toggleSearchPin(ev.target.dataset.q)
     }
     if (!ev.target.matches('.chip')) return
     const view = state.view

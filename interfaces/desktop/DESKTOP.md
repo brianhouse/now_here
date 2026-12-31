@@ -79,7 +79,7 @@ A working document for the browser-based desktop app, designed before the API is
 - Lists entries, not streams: pinned entries and pinned searches first, then recent entries
 - New tags never add sidebar rows; one row per entry, like Notes
 - Each row: date, first line or title, small markers for attachment types, and a processing badge ("transcribing")
-- Search results replace the recent entries while a search is active
+- Search results replace the recent entries while a search is active, under the search text, with three glyphs on the line below it: `≡` (open it as a stream), `△`/`▲` (pin, unpin), and `×` (clear)
 - Infinite scroll
 - Up and down arrow keys move through it
 

@@ -113,7 +113,8 @@ input:focus, textarea:focus, select:focus { outline: none; }
 #stream-head .chip { cursor: pointer; }
 #stream-head .chip + .chip { margin-left: 0.8em; }
 #stream-head .chip.off { color: var(--dim); text-decoration: line-through; }
-#stream-head .count { color: var(--dim); }
+#stream-head .count, #stream-head .pin-search { color: var(--dim); }
+#stream-head .pin-search:hover { color: var(--fg); }
 
 #f-toggle {
   flex: none;
@@ -171,8 +172,10 @@ input:focus, textarea:focus, select:focus { outline: none; }
 
 #pinned:not(:empty) { border-bottom: 3px double var(--faint); }
 
-#list-head:not(:empty) { padding: 10px 18px; color: var(--dim); border-bottom: 1px solid var(--faint); }
-#list-head a { color: var(--fg); }
+#list-head:not(:empty) { display: flex; flex-wrap: wrap; gap: 4px 0.8em; align-items: baseline; padding: 10px 18px; color: var(--dim); border-bottom: 1px solid var(--faint); }
+#list-head .q { flex: 0 0 100%; overflow-wrap: anywhere; }
+#list-head a:hover { color: var(--fg); }
+#list-head .clear-search { font-size: 16px; line-height: 1; }
 
 .row {
   padding: 11px 18px 12px;
@@ -222,6 +225,7 @@ input:focus, textarea:focus, select:focus { outline: none; }
 
 #top .glyph { font-size: 22px; line-height: 1; }
 #top #new, #top #add { padding: 0 2px; font-size: 20px; }
+#top .pin-search { font-size: inherit; line-height: inherit; }
 .day { position: relative; flex: none; display: flex; background: var(--field); }
 .day input[type="date"] { position: absolute; inset: 0; opacity: 0; pointer-events: none; }
 .day input[type="text"] { position: relative; width: 92px; }
