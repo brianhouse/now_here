@@ -41,6 +41,15 @@ We are going to create a next-generation version.
 - Upgrade: parse links on save, store them on the entry, and return backlinks
 - Match `nh/<id>` precisely rather than any `nh/` substring
 
+### Streams
+- Clicking an entry opens a stream: the entries that share enough of its tags, newest first. It falls between "any tag" and "all tags", and no tag is the primary one
+- Each tag is weighted by rarity: a tag on thousands of entries (`music`, `now`) counts for little, and a tag on a dozen (`macrophones`, `grant`) counts for a lot. So one shared rare tag gets an entry in, and one shared common tag doesn't
+- Auto-generated tags count for less than manual ones
+- No AI, so a stream is predictable, and each entry in it can show which tags pulled it in
+- A stream depends on which entry was clicked, so two entries from the same project with slightly different tags give slightly different streams; the tags in the stream's header make that visible
+- The threshold still needs tuning against real data (`RARE_SHARE` and `AUTO_FACTOR` in `core/lists.py`)
+- Not built: a separate "related" view by similarity of meaning (embeddings). It would join entries with different tags, but it is less predictable, so it may not belong in the stream itself
+
 ### The API directly supports
 - Create, edit, and delete an entry
 - Get a single entry (its own page, as opposed to a list)
@@ -189,7 +198,7 @@ We are going to create a next-generation version.
 - A location gives the entry's timezone (via a location-to-timezone lookup), as does a photo's EXIF offset
 
 ### Editing and sync
-- Saving: ⌘S, or switching context (another entry, another stream, or leaving the page); each save is a version; no edit mode and no save button (see `interfaces/desktop/DESKTOP.md`)
+- Saving: ⌘S, or switching context (another entry, another stream, or leaving the page); each save is a version; no edit mode and no save button
 - Ticking a checkbox saves immediately, as its own version, through a normal content edit (decided 2026-12-25)
 - Every entry has a version number, and each edit declares the version it started from
 - If that version is still current, the edit is accepted; otherwise, three-way merge with diff-match-patch (the base is rebuilt from version history), and if the merge fails, return a conflict with both versions for the client to resolve
@@ -234,9 +243,11 @@ Every interface is a client of the same API, with its own token (see Authenticat
 - Pinned entries stay at the top in recents mode
 - The main pane shows the current entry: markdown editor, PDF and image viewer, and audio player
 - The main pane can expand to show edit history
-- Saving with ⌘S or by switching context; details in `interfaces/desktop/DESKTOP.md`
+- Saving with ⌘S or by switching context; details under Editing and sync
 - Served by its own server (`interfaces/desktop/server.py`), which can run on a different machine from the API (the API itself stays pure JSON); the server is local, so the app is effectively always online
 - The editor needs a conflict view for when a save comes back as a conflict
+- Why plain JavaScript: a framework (React, Svelte, and the like) needs a build step and more machinery than one user needs. With htmx and server-rendered pages, the app would no longer talk to the JSON API directly, so it wouldn't test the API
+- Not built: a diff view in the history, search by attachment type (image, PDF, or audio), and possibly a code-style editor
 
 ### iOS app
 - The same layout and features as the web app
@@ -309,6 +320,10 @@ Every interface is a client of the same API, with its own token (see Authenticat
 - Siri won't wait long (exact limit unknown), and summarizing many entries locally can take a minute; fallback: "I'll put it in your journal" or "I'll email you"
 
 ### Open questions
+- Web app: keep the monospace, minimal look?
+- Web app: keep the old system's tag cloud, and where? (It could become a stream picker)
+- Web app: how are places shown: just the name, or a small map? (Now it is a `⌖` that links to a map, with the name as hover text)
+- Web app: where does the assistant's chat panel go?
 - What `source` do watch recordings and entries saved by the assistant get? (Decide when they are built.)
 - How are voice commands recorded on the watch confirmed (see Watch app)?
 - Does web chat send email to other people, or does that stay on iPhone and Siri?

@@ -2,7 +2,7 @@
 
 The web app for reading, writing, and searching entries, with its own small server.
 
-[DESKTOP.md](DESKTOP.md) holds the design: layout, streams, editing, and open questions.
+The design decisions are in [CLAUDE.md](../../CLAUDE.md), under "Streams", "Editing and sync", and "Web app (laptop)".
 
 ## How it works
 

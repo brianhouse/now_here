@@ -1,6 +1,6 @@
 # reMarkable connector
 
-Pulls the "Quick sheets" notebook from a reMarkable over USB. Each page becomes an entry with the page as a PDF attachment. The worker does the handwriting OCR.
+Pulls the "Quick sheets" notebook from a reMarkable over USB. Each page becomes an entry with the page as a PDF attachment. The worker will do the handwriting OCR, but that step isn't built yet.
 
 ## How it works
 
@@ -18,7 +18,8 @@ Pulls the "Quick sheets" notebook from a reMarkable over USB. Each page becomes 
 - Turn on the USB web interface on the tablet: Settings > General > Storage > USB web interface. Each software update turns it off.
 - Put an SSH key on the tablet, or use its root password (Settings > Help > Copyright and licenses, under GPLv3 Compliance)
 - Copy `config.yaml.smp` to `config.yaml` and fill it in:
-  - `api` (default `http://localhost:8765/api`, the stub) and `token` (a `capture` token; the stub needs none)
+  - `api`: the sample has the real API. For the stub, use `http://localhost:8765/api`. If it is empty, the script uses the stub.
+  - `token`: a `capture` token. The stub needs none.
   - `remarkable`: `password`, or leave it empty to use your SSH key
 - `config.yaml` is already in `.gitignore`. Make it readable only by you: `chmod 600 config.yaml`
 

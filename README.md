@@ -3,7 +3,7 @@
 A personal journal and notes system, in the middle of a rebuild. This branch holds the new version. The old one still runs from its own folder, `~/Studio/now_here`.
 
 - `core/`: the API and its database settings ([details](core/README.md))
-- `interfaces/`: the desktop app, and the email, Notes, and reMarkable importers
+- `interfaces/`: the [desktop app](interfaces/desktop/README.md), and the importers for [email](interfaces/email/README.md), [Notes](interfaces/notes/README.md), [reMarkable](interfaces/remarkable/README.md), and [Voice Memos](interfaces/vms/README.md)
 - `worker/`: transcribes recordings and reads the text in PDFs ([details](worker/README.md))
 - `stub/`: a fake API with invented entries, for trying the interfaces without real data ([how to run it](stub/README.md))
 - `backup/`: how backups work ([details](backup/README.md)), plus the old system's scripts
@@ -32,6 +32,10 @@ tmutil addexclusion data/mongo data/mongot
 
 ## Start and stop
 
+Double-click `start.command` to start or restart the API and the desktop app. It also starts OrbStack and the containers if they aren't running. To stop the API and the desktop app, press Ctrl+C or close the window. It doesn't start the worker.
+
+To do it by hand:
+
 `compose.yaml` describes the two database containers: `mongod` (the database, on port 27018) and `mongot` (search). Only this Mac can reach them. From this folder:
 
 ```
@@ -49,20 +53,27 @@ cd core
 venv/bin/uvicorn server:app --port 8766
 ```
 
-### Start the API at boot
+### Start everything at boot
 
-`crontab.smp` has a line that starts the API when the Mac boots, and starts it again if it stops. It needs the containers, so turn on "Start at login" in the settings of OrbStack. Until the containers are ready, the line keeps trying. Its log is `data/api.log`.
+`crontab.smp` has the lines for the whole system:
 
-With that line in your crontab, don't start the API by hand. To restart it, for example after a code change:
+- When the Mac boots, they start the API, the desktop app, and the worker, and start each one again if it stops. The logs are `data/api.log`, `data/desktop.log`, and `data/worker.log`.
+- The importers run two minutes after the Mac boots, and then every 4 hours. The backup runs every 4 hours.
+
+The API needs the containers, so turn on "Start at login" in the settings of OrbStack. Until the containers are ready, the API line keeps trying.
+
+With these lines in your crontab, don't start the API, the desktop app, or the worker by hand. To restart the API, for example after a code change:
 
 ```
 kill $(lsof -ti tcp:8766 -s tcp:listen)
 ```
 
-To stop it until the next boot:
+For the desktop app, use port 8767. Or double-click `start.command`, which restarts both.
+
+To stop the API until the next boot:
 
 ```
-pkill -f 'uvicorn server:app'
+pkill -f 'uvicorn server:app --port 8766'
 ```
 
 ### After a code change

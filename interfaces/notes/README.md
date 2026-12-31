@@ -29,7 +29,9 @@ This prints each note's id, its content length, how many of its attachments are 
 
 ## Setup
 
-- Copy `config.yaml.smp` to `config.yaml` and fill in `api` (default `http://localhost:8765/api`, the stub) and `token` (a `capture` token; the stub needs none)
+- Copy `config.yaml.smp` to `config.yaml` and fill it in:
+  - `api`: the sample has the real API. For the stub, use `http://localhost:8765/api`. If it is empty, the script uses the stub.
+  - `token`: a `capture` token. The stub needs none.
 - `config.yaml` is already in `.gitignore`. Make it readable only by you: `chmod 600 config.yaml`
 - The first run asks for permission to control Notes. Cron needs the same permission. The old cron job already had it, but the new one may ask again.
 

@@ -12,7 +12,7 @@ Retire this connector when the watch app exists.
   - its audio is not on this Mac, or the file is too small for its length (iCloud has not finished)
   - its file changed in the last hour (`SETTLE`), so that you have time to trim it
 - Uploads the audio untouched (`.m4a`, or `.qta` for spatial and layered recordings)
-- The memo's title becomes the filename of the attachment. The entry has no text and no tags. Those come later, from the transcription worker.
+- The memo's title becomes the filename of the attachment. The entry has no text and no tags. The worker adds the transcript later, but it doesn't add tags yet.
 - Capture time is the memo's creation date in the database. The UTC offset is this Mac's local offset at that moment, so it is wrong for a memo you recorded in another time zone. The moment itself is still right.
 - Posts with `source: vms` and `source_id` set to the memo's id, so re-runs do not duplicate
 - If the returned entry already has an attachment, it does not upload the audio again

@@ -25,7 +25,8 @@ Reads unread mail in the Fastmail inbox over IMAP. Each allowed message becomes 
 
 - Make a Fastmail app password with IMAP access
 - Copy `config.yaml.smp` to `config.yaml` and fill it in:
-  - `api` (default `http://localhost:8765/api`, the stub) and `token` (a `capture` token; the stub needs none)
+  - `api`: the sample has the real API. For the stub, use `http://localhost:8765/api`. If it is empty, the script uses the stub.
+  - `token`: a `capture` token. The stub needs none.
   - `imap`: host, username, and app password
   - `addresses`: allowed From addresses
   - `to_address`: the address that the journal receives mail on. Mail to any other address is skipped.

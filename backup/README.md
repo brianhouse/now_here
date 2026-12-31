@@ -69,7 +69,7 @@ Run `crontab -e` and add this line, which is also in `crontab.smp`:
 40 */4 * * * cd /Users/house/Studio/somewhere/core && PATH=/usr/local/bin:/opt/homebrew/bin:$HOME/.orbstack/bin:$PATH venv/bin/python backup.py >> ../data/backup/backup.log 2>&1
 ```
 
-- It runs every 4 hours, after the email, Notes, and reMarkable jobs, so that new entries get a backup right away. Cron skips a run if the Mac is asleep, and the run fails if the containers are down.
+- It runs every 4 hours, after the email, Notes, reMarkable, and Voice Memos jobs, so that new entries get a backup right away. Cron skips a run if the Mac is asleep, and the run fails if the containers are down.
 - Nothing alerts you when a backup fails. Look for `sent offsite` in `data/backup/backup.log`.
 
 ## Restore on a new or empty system

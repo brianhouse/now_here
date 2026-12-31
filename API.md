@@ -55,7 +55,7 @@ A first pass at scoping the core API endpoints. The decisions behind them are in
 - `GET /stream` (read): full entries in time order, each with `matched` (the tags that pulled it in), plus `total` and `stream_tags`
   - what to show: `like` (an entry id, for its smart stream), `tags` (comma-separated; with `like`, the tags still switched on), or `q` (a search); with none of these, every entry
   - filters within the stream: `start`, `end`, `place`, and `text`
-  - membership rules are in `interfaces/desktop/DESKTOP.md`
+  - membership rules are in `CLAUDE.md`, under "Streams"
 
 ## Pins
 - `GET /pinned` (read): pinned entries and pinned searches in order, each with its pin id

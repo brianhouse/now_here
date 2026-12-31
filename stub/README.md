@@ -1,6 +1,6 @@
-# now/here stub API and desktop app
+# now/here stub API
 
-A fake API with invented entries, for building the desktop app before the real API exists. Everything is in memory and resets when the server restarts.
+A fake API with invented entries, for trying the desktop app and the importers without real data. It also serves the desktop app. Everything is in memory and resets when the server restarts.
 
 ## Run it
 
@@ -18,15 +18,17 @@ Then open http://localhost:8765 in a browser.
 ## Using the app
 
 - It opens on the first pinned entry (NOW)
-- Click into an entry's text to edit; ⌘S saves, and so does clicking elsewhere
+- Click into an entry's text to edit. ⌘S saves and keeps the editor open, and clicking elsewhere also saves.
 - ⌘Z undoes while typing; ⏲ shows history and restores old versions
-- Click an entry's tags to edit them; click a gray auto-tag to keep it
-- In a stream, `n` (or "+ add to this stream") adds an entry tagged like the stream; NEW starts an entry on its own, and its stream appears once it's saved
+- Click an entry's tags to edit them. Auto-tags are in italics, and a click on one keeps it.
+- The `+` at the top left starts an entry on its own, and its stream appears once it's saved
+- The `+` above a stream (or `n`) adds an entry tagged like the stream
+- Above a stream, click a tag to turn it off or on. The funnel shows filters for date, place, and text.
 - `/` jumps to search (when not typing); ↑ and ↓ move through the sidebar
-- △ pins an entry, # is its permalink, x deletes it (restorable from trash)
+- △ pins an entry, # is its permalink, ⧉ copies its `nh/` link, ⌖ opens a map, and x deletes it (restorable from trash)
 - In the sidebar, ▲ unpins, and pinned rows can be dragged to reorder
-- Drop files onto an entry to attach them
-- Search uses the old syntax (tags, `+required`, `-excluded`, `"phrase"`); "pin" in the results header pins the search
+- Drop files onto an entry to attach them; ⤓ downloads one
+- Search uses the old syntax (tags, `+required`, `-excluded`, `"phrase"`). Below the search text, ≡ opens the results as a stream, △ pins the search, and × clears it.
 
 ## Files
 
