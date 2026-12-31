@@ -96,6 +96,7 @@ class Meta(BaseModel):
 class Segment(BaseModel):
     start: float
     end: float
+    speaker: str | None = None
     text: str
 
 

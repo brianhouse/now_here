@@ -74,7 +74,7 @@ We are going to create a next-generation version.
 - Trash: list soft-deleted entries and restore one
 - Tags: list with counts (for autocomplete and a tag cloud), and rename or merge
 - Places: create, edit, and delete
-- Each entry has one processing status: queued, running, done, or failed; a failure names the step and the error; a failed entry can be reprocessed from that step (or fully, e.g. after a model change); the worker has retry limits
+- Each entry has one processing status: queued, running, done, or failed; a failure names the step and the error; a failed entry can be reprocessed from that step (or fully, e.g. after a model change); the worker doesn't retry a failed entry by itself (built 2026-12-30)
 - "Changes since" includes soft deletes, metadata changes, worker results, and processing status changes
 - Times are returned in UTC plus the original UTC offset
 - Lists include place names (a lookup per entry, or a cached place id refreshed when places change)
@@ -101,7 +101,9 @@ We are going to create a next-generation version.
 - The API process uses a model only for query embeddings, and falls back to keyword search without it; the worker uses the processing models; the assistant (an interface) uses the reasoning model
 - Transcription runs in-process in the worker, with no separate service
 - Transcription models are swappable behind one function returning text, timestamped segments, and the model name; the model name is stored with each transcript
-- Candidates: Parakeet TDT v3 via `sherpa-onnx` (more accurate in English, faster, fewer hallucinations in silence, 25 languages, hotwords untested) or Whisper (99 languages, initial prompt for names and jargon); choose by testing on real memos
+- The transcription model is Cohere Transcribe 2, with Nemotron 3 Diarization to tell speakers apart; both run through `mlx-audio` (decided 2026-12-30, after a test on real memos in `transcription-test/`)
+- Cohere takes no name hints, so a name like "Teo" can come out wrong; accepted (decided 2026-12-30)
+- Only English and Spanish matter, and up to four speakers is enough (decided 2026-12-30)
 - Four processes: API, worker, Ollama, and Mongo (with `mongot`)
 - `mongot` is Linux only (confirmed in MongoDB's docs), so `mongod` and `mongot` both run in containers under OrbStack (decided 2026-12-16); the new Mongo uses host port 27018, beside the old one on 27017
 - `mongot` needs `mongod` to run as a replica set, on MongoDB 8.3 or later (confirmed in MongoDB's docs, 2026-12-25); one node is enough, and transactions need a replica set too
@@ -112,7 +114,7 @@ We are going to create a next-generation version.
 ### Files
 - Text and metadata live in Mongo; originals (images, PDFs, and audio) live on disk
 - Originals are stored untouched (HEIC, m4a, and PDF as uploaded — the current PNG conversion drops EXIF), with derivatives generated alongside
-- Derived text (OCR and transcripts) is stored on its attachment, and OCR text is also added to the entry's content (see Text from attachments); embeddings are stored on the entry; the files remain the source and can be reprocessed
+- Derived text (OCR and transcripts) is stored on its attachment, and is also added to the entry's content (see Text from attachments); embeddings are stored on the entry; the files remain the source and can be reprocessed
 - An entry can have multiple attachments, each with its own id, type, and filename
 - All data lives in one gitignored `data/` folder in the repo root (decided 2026-12-16):
   - `data/mongo`: the `mongod` database files, bind-mounted into the container
@@ -127,16 +129,19 @@ We are going to create a next-generation version.
 ### Processing pipeline
 - The API saves the entry immediately and marks it queued; workers do the slow work
 - Workers are separate local clients of the API, not part of the core: they talk only to the API, never to Mongo
-- One worker program in `worker/` at the repo root, with no subfolders (decided 2026-12-27, not built): `worker.py` finds entries and runs the steps in order, with one file per step (`pdf.py`, `ocr.py`, `transcribe.py`, `tag.py`, and `embed.py`), one `config.yaml` (`api` and `token`), and one `venv`. The steps depend on each other: tagging a recording needs its transcript first
+- One worker program in `worker/` at the repo root, with no subfolders (decided 2026-12-27; `worker.py`, `pdf.py`, and `transcribe.py` built 2026-12-30, the other steps not yet): `worker.py` finds entries and runs the steps in order, with one file per step (`pdf.py`, `ocr.py`, `transcribe.py`, `tag.py`, and `embed.py`), one `config.yaml` (`api` and `token`), and one `venv`. The steps depend on each other: tagging a recording needs its transcript first
 - Worker steps: PDF text extraction (PyMuPDF), OCR for reMarkable PDFs only (Ollama vision model), transcription, embedding, and tagging
 - Workers find work through an API query for unprocessed entries; no job queue (no Celery, Redis, or Mongo queue)
 - A worker processes an entry only once it has been untouched for about a minute
-- Workers send only results, never an edit of the content, through the API; the API itself adds OCR text to the content (see Text from attachments)
+- Workers send only results, never an edit of the content, through the API; the API itself adds OCR text and transcripts to the content (see Text from attachments)
 - Tags, embeddings, and other results about the entry are conditional on its work stamp; stale results are discarded and the entry is reprocessed
 - The work stamp is separate from the version number: it changes on a content edit, when an attachment is added or removed, and on a reprocess. The version alone misses attachment changes. Adding OCR text doesn't change it, so that an entry doesn't requeue itself (built 2026-12-27)
 - Each vector stores the name of the model that made it, so a model change means a clean re-embed
 - Each entry keeps a running list of the worker steps that ran on it, as its provenance: step, model, time, and content version (decided 2026-12-28). A failed run isn't in the list; it shows in the status. So "ran and found nothing" differs from "never ran", and after a new step or a model change the worker can ask for only the entries that need it
 - Transcripts keep timestamps
+- A transcript starts a new paragraph when the speaker changes, and at least every 35 seconds. With more than one speaker, each paragraph starts with a label (`S01:`, `S02:`), and the label is stored with each segment too (built 2026-12-30)
+- The worker transcribes every audio attachment, except on an entry with type `music` (built 2026-12-30)
+- The `pdf` step skips reMarkable pages, because an attachment holds only one text and theirs comes from OCR (built 2026-12-30)
 - Voice commands (append, edit, and check off) are interpreted by the assistant, not the worker: the worker transcribes a command-type recording and hands it to the assistant, which turns it into a proposal (a full content edit)
 
 ### Text from attachments
@@ -145,21 +150,22 @@ We are going to create a next-generation version.
 - If the entry has no text, the OCR text becomes its content; if it has text, the OCR text is added to the end (decided 2026-12-25)
 - An entry gets the tag `ocr` when OCR text is added to it (decided 2026-12-25)
 - In the content, OCR text sits between `<ocr>` and `</ocr>` (decided 2026-12-25)
-- The rest of this section is proposed (2026-12-25); the API's part was built 2026-12-27, and the worker and desktop parts were not:
+- A transcript sits between `<transcript>` and `</transcript>` in the same way, to show that it was generated (built 2026-12-30). It adds no tag, and leaves the entry's format alone
+- The rest of this section is proposed (2026-12-25); the API's part was built 2026-12-27 and the desktop part 2026-12-30, but not the worker's OCR step:
   - The worker sends the text to the attachment, and the API adds it to the content, so a worker's token can't edit or replace content
   - The addition is a normal version, recorded under the worker's name
   - The API adds the tag in the same write as the text, as a manual tag, not an auto-generated one: regenerating tags doesn't drop it, and once removed by hand it doesn't come back
   - Each marker has its own line, with a blank line before and after it, or the markdown inside doesn't render
   - The markers are only for display: they can be edited or deleted like other text, and the attachment records whether its text was added
-  - Previews, snippets, and embeddings skip the markers; otherwise a reMarkable page would show `<ocr>` as its first line in the sidebar
-  - The desktop app must draw the block (hide the markers, and show a border and a small "OCR" label); today it shows the markers as plain text
+  - Previews, snippets, search, and embeddings skip the markers; otherwise a reMarkable page would show `<ocr>` as its first line in the sidebar, and a search for "script" would find every transcript
+  - The desktop app hides the markers and draws the block with a border and a small label ("OCR" or "generated transcript"); the editor shows the markers
   - The `ocr` tag doesn't count toward smart streams or tag suggestions, so it can't pull unrelated entries together; searching for it still works
   - Each attachment's text is added only once. A retry or a re-run with a better model updates only the text on the attachment, so it never repeats text, overwrites edits, or brings back text that was deleted
   - The worker skips attachments that already have text, except on a reprocess
   - The worker joins the pages of a PDF in order, and handles several attachments in order; it stops at the first failure, so the order holds after a retry
   - A page with no text adds nothing
   - If the entry is being edited at that moment, the save merges as usual. When the edit started from an empty entry, the API puts a blank line between the two texts, because the plain merge joins them with no space
-  - Audio transcripts follow the same rule; timestamps stay on the attachment
+  - Audio transcripts follow the same rules, except for the tag and the format; timestamps stay on the attachment
   - Text that is already inside a PDF (extracted, not OCR) stays on the attachment, so a long document doesn't fill the entry; it is searchable there
   - Text in photos and in scanned PDFs with no text inside is not searchable
   - Once the text is in the content, search and embeddings use only the content, and the desktop app hides the attachment's "text" section
@@ -255,7 +261,7 @@ Every interface is a client of the same API, with its own token (see Authenticat
 - Filing memos into Voice Memos folders is rejected: too much friction for spontaneous recordings
 - An optional spoken tag at the start or end ("tag: Teo"); there isn't always a chance to say one, for example when recording Teo
 - The interface uploads only the original audio
-- A separate local worker (the first "smart" client) transcribes it (Parakeet or Whisper) and applies a spoken tag if it finds one; otherwise it guesses (music or speech, how many speakers, maybe Teo by voice, which drifts as a child's voice changes) and marks the guess unconfirmed
+- A separate local worker (the first "smart" client) transcribes it (built 2026-12-30; the rest of this line is not) and applies a spoken tag if it finds one; otherwise it guesses (music or speech, how many speakers, maybe Teo by voice, which drifts as a child's voice changes) and marks the guess unconfirmed
 - Guesses are confirmed in an inbox in the desktop app
 - The worker comes after the core, which first needs audio attachments, transcript and tag fields, an unconfirmed state, and a query for unprocessed entries
 - iOS 18+ embeds its own transcript in the `.m4a` (a `tsrp` atom, JSON); a bonus, but transcription still runs locally
@@ -318,7 +324,7 @@ The core replaces the stub and keeps its routes, so the desktop app and the inte
 3. Attachments, with thumbnails, and range support for audio (done 2026-12-25)
 4. Backup routine, with a tested restore (done 2026-12-26; moved up 2026-12-25, because the Notes interface deletes each note after posting it)
 5. Recents, pins, tags, places, streams, and keyword search; the desktop app can switch from the stub now (done 2026-12-27)
-6. Worker endpoints: find unprocessed entries, and write transcripts, tags, and vectors (done 2026-12-27; the worker itself is separate and not built)
+6. Worker endpoints: find unprocessed entries, and write transcripts, tags, and vectors (done 2026-12-27; the worker is separate, see Processing pipeline)
 7. Migration of the old entries
 8. Search by meaning, which needs vectors from a worker first
 

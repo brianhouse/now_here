@@ -4,6 +4,7 @@ A personal journal and notes system, in the middle of a rebuild. This branch hol
 
 - `core/`: the API and its database settings ([details](core/README.md))
 - `interfaces/`: the desktop app, and the email, Notes, and reMarkable importers
+- `worker/`: transcribes recordings and reads the text in PDFs ([details](worker/README.md))
 - `stub/`: a fake API with invented entries, for trying the interfaces without real data ([how to run it](stub/README.md))
 - `backup/`: how backups work ([details](backup/README.md)), plus the old system's scripts
 - `API.md` lists the endpoints, and `CLAUDE.md` holds the decisions and the build order

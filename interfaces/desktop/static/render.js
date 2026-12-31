@@ -7,6 +7,11 @@ const NH = /\bnh\/([0-9a-f]{24})\b/g
 const TASK = /^((?:[ \t]*>)*[ \t]*(?:[-*+]|\d+[.)])[ \t]+)\[[ xX]\](?=[ \t]+\S)/
 const FENCE = /^(?:[ \t]*>)*[ \t]*(`{3,}|~{3,})/
 
+const BLOCK = /^<(ocr|transcript)>[ \t]*\n([^]*?)\n<\/\1>[ \t]*(?:\n+|$)/
+const BLOCK_START = /^<(?:ocr|transcript)>[ \t]*$/m
+const PLAIN_BLOCK = /^&lt;(ocr|transcript)&gt;\n+([^]*?)\n+&lt;\/\1&gt;$/gm
+const LABELS = { ocr: 'OCR', transcript: 'generated transcript' }
+
 export const setTask = (content, index, checked, total) => {
   const lines = content.split('\n')
   const tasks = []
@@ -30,7 +35,24 @@ export const escape = text => String(text).replace(/[&<>"']/g, c => ENTITIES[c])
 
 const safeHref = href => /^(https?:|mailto:|#)/i.test(href) ? href : null
 
+const blockHtml = (kind, html) =>
+  `<div class="generated" data-label="${LABELS[kind]}">${html}</div>`
+
+const generated = {
+  name: 'generated',
+  level: 'block',
+  start: source => source.match(BLOCK_START)?.index,
+  tokenizer (source) {
+    const [raw, kind, text] = source.match(BLOCK) ?? []
+    if (raw) return { type: 'generated', raw, kind, tokens: this.lexer.blockTokens(text) }
+  },
+  renderer ({ kind, tokens }) {
+    return blockHtml(kind, this.parser.parse(tokens))
+  }
+}
+
 const marked = new Marked({
+  extensions: [generated],
   gfm: true,
   breaks: true,
   renderer: {
@@ -49,6 +71,7 @@ const marked = new Marked({
 const renderPlain = text => escape(text)
   .replace(URL, url => `<a href="${url}" target="_blank" rel="noopener">${url}</a>`)
   .replace(NH, (link, id) => `<a href="#entry/${id}">${link}</a>`)
+  .replace(PLAIN_BLOCK, (block, kind, html) => blockHtml(kind, html))
 
 const renderMarkdown = text =>
   marked.parse(text.replace(NH, (link, id) => `[${link}](#entry/${id})`))
@@ -89,8 +112,8 @@ export const caretFromClick = (container, entry, x, y) => {
   const offset = renderedOffset(container, x, y)
   const source = entry.content
   if (offset == null) return source.length
-  if (entry.format === 'text') return Math.min(offset, source.length)
   const shown = container.textContent
+  if (entry.format === 'text' && shown.length === source.length) return offset
   const estimate = Math.round(offset / Math.max(shown.length, 1) * source.length)
   for (const size of [24, 12, 6]) {
     const before = shown.slice(Math.max(0, offset - size), offset)

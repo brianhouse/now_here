@@ -1,6 +1,6 @@
 # now/here core
 
-The real API that replaces `stub/`. So far it handles entries (create, read, edit, history, trash, and changes), attachments, lists, streams, keyword search, pins, tags, places, and the routes for the worker. `backup.py` backs it up. The worker itself is a separate program and isn't built yet.
+The real API that replaces `stub/`. So far it handles entries (create, read, edit, history, trash, and changes), attachments, lists, streams, keyword search, pins, tags, places, and the routes for the worker. `backup.py` backs it up. The worker itself is a separate program, in [worker/](../worker/README.md).
 
 Setup, running, and tokens are in the [main README](../README.md).
 

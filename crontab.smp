@@ -1,9 +1,13 @@
 @reboot cd /Users/house/Studio/somewhere/core && while true; do venv/bin/uvicorn server:app --port 8766 --no-access-log >> ../data/api.log 2>&1; sleep 10; done
+@reboot cd /Users/house/Studio/somewhere/interfaces/desktop && while true; do venv/bin/uvicorn --port 8767 --no-access-log server:app >> ../../data/desktop.log 2>&1; sleep 10; done
+@reboot cd /Users/house/Studio/somewhere/worker && while true; do venv/bin/python -u worker.py >> ../data/worker.log 2>&1; sleep 60; done
 @reboot sleep 120 && cd /Users/house/Studio/somewhere/interfaces/remarkable && venv/bin/python remarkable.py
 @reboot sleep 120 && cd /Users/house/Studio/somewhere/interfaces/email && venv/bin/python fastmail.py
 @reboot sleep 120 && cd /Users/house/Studio/somewhere/interfaces/notes && venv/bin/python notes.py
+@reboot sleep 120 && cd /Users/house/Studio/somewhere/interfaces/vms && venv/bin/python vms.py
 
 0 */4 * * * cd /Users/house/Studio/somewhere/interfaces/remarkable && venv/bin/python remarkable.py
 25 */4 * * * cd /Users/house/Studio/somewhere/interfaces/email && venv/bin/python fastmail.py
 31 */4 * * * cd /Users/house/Studio/somewhere/interfaces/notes && venv/bin/python notes.py
+36 */4 * * * cd /Users/house/Studio/somewhere/interfaces/vms && venv/bin/python vms.py
 40 */4 * * * cd /Users/house/Studio/somewhere/core && PATH=/usr/local/bin:/opt/homebrew/bin:$HOME/.orbstack/bin:$PATH venv/bin/python backup.py >> ../data/backup/backup.log 2>&1

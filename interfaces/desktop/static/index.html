@@ -9,10 +9,35 @@
 </head>
 <body>
   <header id="top">
-    <a href="#new" id="new">NEW</a> |
-    <label for="search">SEARCH:</label>
-    <input id="search" type="text" autocomplete="off" spellcheck="false">
+    <div id="top-side">
+      <a href="#new" id="new" class="glyph" role="button" aria-label="new" title="new">+</a>
+      <label for="search" class="glyph" aria-label="search" title="search">⌕</label>
+      <input id="search" type="text" aria-label="search" autocomplete="off" spellcheck="false">
+    </div>
+    <a href="#" id="add" class="glyph" role="button" aria-label="add to this stream" title="add to this stream" hidden>+</a>
+    <div id="stream-head"></div>
+    <button id="f-toggle" aria-controls="filters" aria-expanded="false" title="filter" hidden>
+      <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M2 3h12L9.5 8.5V13.5L6.5 12V8.5z"/></svg>
+    </button>
     <span id="flash" role="status"></span>
+    <div id="filters" hidden>
+      <span class="day">
+        <input type="date" tabindex="-1" aria-hidden="true">
+        <input type="text" id="f-start" placeholder="yyyy-mm-dd" aria-label="from" title="from" autocomplete="off">
+        <button aria-label="from: calendar" title="calendar">▾</button>
+      </span>
+      <span aria-hidden="true">–</span>
+      <span class="day">
+        <input type="date" tabindex="-1" aria-hidden="true">
+        <input type="text" id="f-end" placeholder="yyyy-mm-dd" aria-label="to" title="to" autocomplete="off">
+        <button aria-label="to: calendar" title="calendar">▾</button>
+      </span>
+      <span aria-hidden="true">in</span>
+      <select id="f-place" aria-label="place" title="place"><option value="">any</option></select>
+      <label for="f-text" class="glyph" aria-label="text" title="text">⌕</label>
+      <input type="text" id="f-text" aria-label="text" spellcheck="false">
+      <a href="#" id="f-clear" role="button" aria-label="clear" title="clear">×</a>
+    </div>
   </header>
   <aside id="sidebar">
     <div id="pinned"></div>
@@ -21,15 +46,6 @@
     <div id="sidebar-foot"><a href="#trash">trash</a></div>
   </aside>
   <main id="pane">
-    <div id="stream-head"></div>
-    <div id="filters">
-      from <input type="date" id="f-start">
-      to <input type="date" id="f-end">
-      place <select id="f-place"><option value="">any</option></select>
-      text <input type="text" id="f-text" spellcheck="false">
-      <a href="#" id="f-clear">clear</a>
-    </div>
-    <div id="add"><a href="#">+ add to this stream</a></div>
     <div id="stream"></div>
     <div id="stream-foot"></div>
   </main>

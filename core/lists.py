@@ -7,6 +7,7 @@ from pymongo import ReturnDocument
 
 import store
 from db import db
+from text import MARKER
 
 AUTO_FACTOR = 0.5
 RARE_SHARE = 0.2
@@ -32,9 +33,16 @@ def pattern(text):
     return {'$regex': re.escape(text), '$options': 'i'}
 
 
+def in_content(text):
+    # skips the marker lines, so 'script' doesn't find every transcript
+    return {'content': {
+        '$regex': rf'{MARKER}(*SKIP)(*FAIL)|{re.escape(text)}',
+        '$options': 'im'}}
+
+
 def anywhere(text):
     return {'$or': [
-        {'content': pattern(text)}, {'tags.name': pattern(text)},
+        in_content(text), {'tags.name': pattern(text)},
         {'attachments': {'$elemMatch': {'text.in_content': False,
                                         'text.text': pattern(text)}}}]}
 
@@ -115,7 +123,7 @@ async def stream(like, tags, q, start, end, place, text, cursor, limit):
         query, wanted, match = LIVE, set(), lambda entry: []
 
     places = await store.places()
-    words = [{'content': pattern(word)} for word in (text or '').split()]
+    words = [in_content(word) for word in (text or '').split()]
     fields = ('time', 'offset', 'tags', 'location')
     matched = {}
     async for entry in db.entries.find({'$and': [query, *words]}, fields):

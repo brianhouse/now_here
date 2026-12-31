@@ -139,6 +139,11 @@ const clearFilters = () => {
   for (const id of ['#f-start', '#f-end', '#f-place', '#f-text']) $(id).value = ''
 }
 
+const showFilters = open => {
+  $('#filters').hidden = !open
+  $('#f-toggle').setAttribute('aria-expanded', open)
+}
+
 const streamParams = () => {
   const view = state.view
   if (view.kind === 'entry') {
@@ -216,10 +221,10 @@ const fillEntry = (node, e) => {
         <input class="date" value="${localTime(e)}" spellcheck="false"${locked}>
         <span class="edited" hidden>edited</span>${statusHtml(e.status)}
       </div>
+      <div class="attachments">${e.attachments.map(attachmentHtml).join('')}</div>
       <div class="body">${e.content ? renderContent(e) : ''}</div>
       <textarea class="editor" hidden></textarea>
       ${hasDraft ? '<div class="draft">unsaved changes from before · <a class="draft-restore">restore</a> · <a class="draft-discard">discard</a></div>' : ''}
-      <div class="attachments">${e.attachments.map(attachmentHtml).join('')}</div>
       <div class="history" hidden></div>
       ${e.backlinks?.length ? `<div class="backlinks">linked from: ${e.backlinks.map(b => `<a href="#entry/${b.id}">${escape(b.preview.slice(0, 40))}</a>`).join(' · ')}</div>` : ''}
     </div>
@@ -246,20 +251,24 @@ const replaceEntry = e => {
 
 const renderHead = () => {
   const view = state.view
-  const count = `<span class="count">${state.stream.total} ${state.stream.total === 1 ? 'entry' : 'entries'}</span>`
+  const { total } = state.stream
+  const words = `${total} ${total === 1 ? 'entry' : 'entries'}`
+  const count = `<span class="count" role="img" aria-label="${words}" title="${words}">(${total})</span>`
   if (view.kind === 'entry') {
     const chips = view.tags.map(t =>
       `<a class="chip${view.active.has(t) ? '' : ' off'}" data-tag="${escape(t)}">${escape(t)}</a>`).join('')
-    $('#stream-head').innerHTML = (chips || '<span class="count">no tags · </span>') + count
+    $('#stream-head').innerHTML = (chips ? `<div class="chips">${chips}</div>` : '<span class="count">no tags</span>') + count
   } else if (view.kind === 'search') {
-    $('#stream-head').innerHTML = `search: “${escape(view.q)}” · ${count} · <a href="#" class="pin-search" data-q="${escape(view.q)}">pin</a>`
+    $('#stream-head').innerHTML = `<div class="chips">search: “${escape(view.q)}”</div>${count}<a href="#" class="pin-search" data-q="${escape(view.q)}">pin</a>`
   } else if (view.kind === 'new') {
     $('#stream-head').innerHTML = 'new entry'
   } else {
-    $('#stream-head').innerHTML = `${view.kind} · ${count}`
+    $('#stream-head').innerHTML = `<span>${view.kind}</span>${count}`
   }
-  $('#filters').hidden = !['entry', 'search'].includes(view.kind)
-  $('#add').hidden = !['entry', 'search'].includes(view.kind)
+  const filtered = Object.values(filters()).some(Boolean)
+  $('#f-toggle').classList.toggle('on', filtered)
+  $('#f-toggle').title = filtered ? 'filter (on)' : 'filter'
+  $('#add').hidden = $('#f-toggle').hidden = !['entry', 'search'].includes(view.kind)
 }
 
 const streamTags = () => state.view.kind === 'entry' ? [...state.view.active]
@@ -273,8 +282,9 @@ const renderStream = () => {
   }
   renderHead()
   const { cursor, items } = state.stream
-  $('#stream-foot').textContent = state.view.kind === 'new' ? ''
-    : cursor ? 'scroll for more' : items.length ? 'end of stream' : 'nothing here'
+  $('#stream-foot').innerHTML = state.view.kind === 'new' ? ''
+    : cursor ? 'scroll for more'
+    : items.length ? '<span role="img" aria-label="end" title="end">◆</span>' : 'nothing here'
 }
 
 const loadStream = async (reset = false) => {
@@ -356,7 +366,10 @@ const route = async () => {
   const [kind, ...rest] = location.hash.slice(1).split('/')
   const arg = decodeURIComponent(rest.join('/'))
   const key = `${kind}/${arg}`
-  if (key !== state.viewKey) clearFilters()
+  if (key !== state.viewKey) {
+    clearFilters()
+    showFilters(false)
+  }
   state.viewKey = key
   for (const box of $$('.history')) box.hidden = true
   if (kind === 'entry' && arg) return openEntry(arg)
@@ -440,11 +453,23 @@ const enterEdit = async (id, caret = null, text = null, base = null) => {
   markDirty()
 }
 
-const discardNew = id => {
+const dropEntry = id => {
+  if (state.editing?.id === id) state.editing = null
   nodeOf(id)?.remove()
   local.drop(draftKey(id))
   state.entries.delete(id)
-  state.editing = null
+}
+
+const removeEntry = async id => {
+  await api.remove(id)
+  dropEntry(id)
+  const stream = state.stream
+  const left = stream.items.filter(e => e.id !== id)
+  stream.total -= stream.items.length - left.length
+  stream.items = left
+  renderStream()
+  refreshSidebar()
+  if (state.view.kind === 'new') go('#')
 }
 
 const newEntryData = (id, extra = {}) => ({
@@ -511,7 +536,8 @@ const save = async ({ stay, leaving = false }) => {
   const e = state.entries.get(edit.id)
   const content = editor.value
   if (edit.isNew && !content.trim() && !e.attachments.length) {
-    if (leaving) discardNew(edit.id)
+    local.drop(draftKey(edit.id))
+    if (leaving) dropEntry(edit.id)
     else if (!stay) exitEdit()
     return
   }
@@ -555,6 +581,32 @@ const save = async ({ stay, leaving = false }) => {
     }
   })()
   return edit.saving
+}
+
+const deleteEntry = async id => {
+  if (!confirm('Delete this entry?')) return
+  const edit = state.editing?.id === id ? state.editing : null
+  await edit?.saving
+  const e = state.entries.get(id)
+  const content = $('.editor', nodeOf(id)).value
+  try {
+    if (e.isNew && !content.trim()) {
+      dropEntry(id)
+      if (state.view.kind === 'new') go('#')
+    } else {
+      if (e.isNew) {
+        if (edit) state.editing = null
+        await api.create(createPayload(e, content))
+      } else if (edit) {
+        await save({ stay: false })
+      }
+      await removeEntry(id)
+      flash(`deleted · <a data-undo="${id}">undo</a>`, 10000)
+    }
+  } catch (err) {
+    if (edit && e.isNew) state.editing = edit
+    flash(`delete failed: ${escape(err.message)}`)
+  }
 }
 
 const newEntry = async tags => {
@@ -656,14 +708,19 @@ const toggleHistory = async node => {
 const attachFiles = async (node, files) => {
   const id = node.dataset.id
   if (state.editing?.id === id) await save({ stay: false })
-  let e = state.entries.get(id)
+  const e = state.entries.get(id)
   if (!e) return
   if (e.isNew) {
-    e = remember(await api.create(createPayload(e, '')))
+    remember(await api.create(createPayload(e, '')))
     if (state.editing?.id === id) state.editing = null
-    adoptNew(e)
   }
-  replaceEntry(await api.attach(id, files))
+  try {
+    const saved = replaceEntry(await api.attach(id, files))
+    if (e.isNew && nodeOf(id)) adoptNew(saved)
+  } catch (err) {
+    if (e.isNew && state.editing?.id !== id && !state.entries.get(id)?.content) await removeEntry(id)
+    return flash(`attach failed: ${escape(err.message)}`)
+  }
   refreshSidebar()
   flash(`attached ${files.length} file${files.length === 1 ? '' : 's'}`)
 }
@@ -685,13 +742,7 @@ const onStreamClick = async ev => {
   if (target.closest('.tags') && !target.matches('.auto') && !e.deleted) return editTags(node)
   if (target.matches('.hist')) return toggleHistory(node)
   if (target.matches('.copy')) return copyLink(id)
-  if (target.matches('.del')) {
-    if (!confirm('Delete this entry?')) return
-    await api.remove(id)
-    node.remove()
-    refreshSidebar()
-    return flash(`deleted · <a data-undo="${id}">undo</a>`, 10000)
-  }
+  if (target.matches('.del')) return deleteEntry(id)
   if (target.matches('.undelete')) {
     await api.restore(id)
     node.remove()
@@ -937,14 +988,35 @@ const wire = () => {
     const tag = ev.target.dataset.tag
     if (view.active.has(tag) && view.active.size > 1) view.active.delete(tag)
     else view.active.add(tag)
+    const { scrollLeft } = $('#stream-head .chips')
     await loadStream(true)
+    $('#stream-head .chips').scrollLeft = scrollLeft
   })
 
-  for (const id of ['#f-start', '#f-end', '#f-place']) $(id).addEventListener('change', filterNow)
+  for (const day of $$('.day')) {
+    const [picker, text] = $$('input', day)
+    const setDay = () => {
+      text.value = picker.value
+      filterNow()
+    }
+    picker.addEventListener('change', setDay)
+    text.addEventListener('change', () => {
+      const typed = text.value.trim()
+      picker.value = typed
+      if (picker.value !== typed) flash('dates look like 2026-12-30')
+      setDay()
+    })
+    $('button', day).addEventListener('click', () => {
+      picker.value = text.value
+      picker.showPicker()
+    })
+  }
+  $('#f-place').addEventListener('change', filterNow)
   $('#f-text').addEventListener('input', () => {
     clearTimeout(filterTimer)
     filterTimer = setTimeout(filterNow, 300)
   })
+  $('#f-toggle').addEventListener('click', () => showFilters($('#filters').hidden))
   $('#f-clear').addEventListener('click', ev => {
     ev.preventDefault()
     clearFilters()
@@ -963,6 +1035,9 @@ const wire = () => {
   const stream = $('#stream')
   stream.addEventListener('click', onStreamClick)
   stream.addEventListener('change', onStreamChange)
+  stream.addEventListener('mousedown', ev => {
+    if (ev.target.matches('.del')) ev.preventDefault()
+  })
   stream.addEventListener('input', ev => {
     if (!ev.target.matches('.editor')) return
     autosize(ev.target)

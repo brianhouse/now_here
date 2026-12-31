@@ -302,7 +302,7 @@ async def reprocess(entry_id):
 
 async def save_text(attachment_id, data, author):
     wanted = ObjectId(attachment_id)
-    text, ocr = data['text'].strip(), data['kind'] == 'ocr'
+    text, kind = data['text'].strip(), data['kind']
 
     async def change(session):
         entry = await db.entries.find_one({'attachments.id': wanted},
@@ -311,17 +311,17 @@ async def save_text(attachment_id, data, author):
             raise NotFound(attachment_id)
         a = next(a for a in entry['attachments'] if a['id'] == wanted)
         used = a.get('text', {}).get('in_content', False)
-        add = bool(text) and data['kind'] != 'extracted' and not used
+        add = bool(text) and kind != 'extracted' and not used
         a['text'] = data | {'in_content': used or add}
         if not add:
             return await save(entry, session)
         fields = {}
-        if ocr:
+        if kind == 'ocr':
             manual = tag_names([*names(entry, auto=False), 'ocr'])
             fields = {'format': 'markdown',
                       'tags': merge_tags(manual, names(entry, auto=True))}
         return await save_version(
-            entry, add_block(entry['content'], text, ocr), author, session,
+            entry, add_block(entry['content'], text, kind), author, session,
             **fields)
     return await transact(change)
 

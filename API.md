@@ -72,9 +72,9 @@ A first pass at scoping the core API endpoints. The decisions behind them are in
   - there is no cursor, because an entry leaves the list once it is `done` or `failed`; ask again until the list is empty
   - `running` entries are in the list too, so that an entry isn't lost when the worker stops halfway; this assumes one worker at a time
   - with `step`, it lists finished entries that have no run of that step; add `model` to include the ones whose newest run of it used a different model. Run only that step on them, ignore `text_done`, and send the run; that takes the entry off the list
-- `PUT /attachments/{id}/text` (process): save an attachment's text; body `kind` (`ocr`, `transcript`, or `extracted`), `text`, `model`, and `segments` (for audio: a list of `start`, `end`, and `text`, in seconds)
+- `PUT /attachments/{id}/text` (process): save an attachment's text; body `kind` (`ocr`, `transcript`, or `extracted`), `text`, `model`, and `segments` (for audio: a list of `start`, `end`, `speaker`, and `text`; times are in seconds, and `speaker` is a label such as `S01`, or null)
   - `extracted` text (already inside a PDF) stays on the attachment only
-  - for `ocr` and `transcript`, the first time, the API also adds the text to the end of the entry's content, or makes it the content if the entry is empty; this creates a version; OCR text goes in between `<ocr>` and `</ocr>` lines, and also adds the `ocr` tag and sets the entry's format to markdown
+  - for `ocr` and `transcript`, the first time, the API also adds the text to the end of the entry's content, or makes it the content if the entry is empty; this creates a version; the text goes in between `<ocr>` and `</ocr>` lines, or `<transcript>` and `</transcript>` lines; OCR text also adds the `ocr` tag and sets the entry's format to markdown
   - later calls replace only the text on the attachment, never the content; empty text adds nothing
   - needs no stamp, because the result depends only on the file
 - `PATCH /entries/{id}/derived` (process): write the other results; never touches content

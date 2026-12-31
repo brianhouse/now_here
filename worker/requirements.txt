@@ -1,0 +1,5 @@
+av==19.1.0
+mlx-audio[stt]==0.6.13
+pymupdf==2.3
+pyyaml==6.0.5
+requests==2.34.2
