@@ -40,5 +40,5 @@ venv/bin/pip install -r requirements.txt
 ## Run every 4 hours (crontab)
 
 ```
-25 */4 * * * cd ~/Studio/somewhere/interfaces/email && venv/bin/python fastmail.py
+25 */4 * * * cd ~/Studio/repa/interfaces/email && venv/bin/python fastmail.py
 ```

@@ -28,7 +28,7 @@ NOW = """# now
 - [ ] order more mic cable
 - [x] grades
 - [ ] book flights
-- [ ] sketch the stream sidebar for now/here
+- [ ] sketch the stream sidebar for repa
 - [ ] call about the furnace
 
 Week is mostly teaching. Studio Thursday.
@@ -56,7 +56,7 @@ The drift was the enclosure warming up, not the electronics. Next:
 - [x] log a full 24 hours
 - [ ] compare against the weather station
 
-See the earlier note on enclosures: nh/{enclosure}
+See the earlier note on enclosures: repa/{enclosure}
 """, {}),
     ('enclosure', '2026-11-12 11:30', -300, 'easthampton',
      ['macrophones', 'studio'], [], 'markdown',
@@ -246,7 +246,7 @@ def to_utc(stamp, offset):
 
 
 def build():
-    root = Path(tempfile.mkdtemp(prefix='nh-stub-'))
+    root = Path(tempfile.mkdtemp(prefix='repa-stub-'))
     files = make_files(root)
     places = {p['name']: p for p in PLACES}
     ids = {key: f'{int(to_utc(stamp, offset).timestamp()):08x}{n:016x}'

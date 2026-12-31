@@ -1,6 +1,6 @@
 mongo:
   uri: mongodb://localhost:27018/?directConnection=true
-  database: somewhere
+  database: repa
 
 files: ../data/files
 

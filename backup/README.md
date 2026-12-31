@@ -42,7 +42,7 @@ On 2026-12-26, the only rule moved files to Standard-IA after 30 days. That is s
 
 ```
 brew install restic
-restic -r s3:s3.amazonaws.com/brian-house-archive/somewhere init
+restic -r s3:s3.amazonaws.com/brian-house-archive/repa init
 ```
 
 `init` asks for a new password. Save it in your password manager and on paper. Without it, nobody can open the copy.
@@ -51,14 +51,14 @@ restic -r s3:s3.amazonaws.com/brian-house-archive/somewhere init
 
 ```
 restic:
-  repository: s3:s3.amazonaws.com/brian-house-archive/somewhere
+  repository: s3:s3.amazonaws.com/brian-house-archive/repa
   password: PASSWORD
 ```
 
 S3 keeps 30 daily copies, 12 weekly copies, and every monthly copy. To list them:
 
 ```
-restic -r s3:s3.amazonaws.com/brian-house-archive/somewhere snapshots
+restic -r s3:s3.amazonaws.com/brian-house-archive/repa snapshots
 ```
 
 ## Schedule
@@ -66,7 +66,7 @@ restic -r s3:s3.amazonaws.com/brian-house-archive/somewhere snapshots
 Run `crontab -e` and add this line, which is also in `crontab.smp`:
 
 ```
-40 */4 * * * cd /Users/house/Studio/somewhere/core && PATH=/usr/local/bin:/opt/homebrew/bin:$HOME/.orbstack/bin:$PATH venv/bin/python backup.py >> ../data/backup/backup.log 2>&1
+40 */4 * * * cd /Users/house/Studio/repa/core && PATH=/usr/local/bin:/opt/homebrew/bin:$HOME/.orbstack/bin:$PATH venv/bin/python backup.py >> ../data/backup/backup.log 2>&1
 ```
 
 - It runs every 4 hours, after the email, Notes, reMarkable, and Voice Memos jobs, so that new entries get a backup right away. Cron skips a run if the Mac is asleep, and the run fails if the containers are down.
@@ -78,13 +78,15 @@ Run `crontab -e` and add this line, which is also in `crontab.smp`:
 2. Copy `data/files` and `data/backup` from Time Machine into `data/`. To get them from S3 instead, set up the AWS keys, install restic, and run this command. Both folders are then inside `~/Desktop/restored`.
 
    ```
-   restic -r s3:s3.amazonaws.com/brian-house-archive/somewhere restore latest --target ~/Desktop/restored
+   restic -r s3:s3.amazonaws.com/brian-house-archive/repa restore latest --target ~/Desktop/restored
    ```
 
 3. From `core/`, with the date of the newest file:
 
    ```
-   venv/bin/python backup.py restore ../data/backup/2026-12-26.archive.gz
+   venv/bin/python backup.py restore ../data/backup/2026-12-31.repa.gz
    ```
 
 It stops without a change if the database already has entries.
+
+Backups from before the move to the database name `repa` (2026-12-31) hold a database called `somewhere`. To restore one, first set `database: somewhere` in `core/config.yaml`. `backup.py test` needs the same setting for them, or it finds 0 entries and still passes.

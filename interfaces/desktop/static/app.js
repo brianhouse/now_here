@@ -24,7 +24,13 @@ const local = {
   keys: prefix => { try { return Object.keys(localStorage).filter(k => k.startsWith(prefix)) } catch { return [] } }
 }
 
-const draftKey = id => `nh-draft-${id}`
+const draftKey = id => `repa-draft-${id}`
+
+// Drafts saved before the rename to repa
+for (const key of local.keys('nh-draft-')) {
+  local.set(key.replace('nh-', 'repa-'), local.get(key))
+  local.drop(key)
+}
 
 const newId = () => Math.floor(Date.now() / 1000).toString(16).padStart(8, '0') +
   [...crypto.getRandomValues(new Uint8Array(8))].map(b => b.toString(16).padStart(2, '0')).join('')
@@ -213,7 +219,7 @@ const controlsHtml = e => e.deleted
   ? '<a class="glyph undelete" title="restore">restore</a>'
   : `<a class="glyph pin" title="${e.pinned ? 'unpin' : 'pin'}">${e.pinned ? '▲' : '△'}</a>` +
     `<a class="glyph" href="#entry/${e.id}" title="permalink">#</a>` +
-    `<a class="glyph copy" title="copy nh/ link">⧉</a>` +
+    `<a class="glyph copy" title="copy repa/ link">⧉</a>` +
     '<a class="glyph hist" title="history">⏲</a>' +
     '<a class="glyph del" title="delete">x</a>'
 
@@ -643,10 +649,10 @@ const addToStream = () => {
 }
 
 const recoverNewDrafts = async () => {
-  for (const key of local.keys('nh-draft-')) {
+  for (const key of local.keys('repa-draft-')) {
     const draft = local.get(key)
     if (!draft?.isNew) continue
-    const id = key.slice('nh-draft-'.length)
+    const id = key.slice('repa-draft-'.length)
     const exists = await api.entry(id).then(() => true, err => err.status !== 404)
     if (exists) {
       local.drop(key)
@@ -673,8 +679,8 @@ const copyText = async text => {
 }
 
 const copyLink = async id => {
-  await copyText(`nh/${id}`)
-  flash(`copied nh/${id}`)
+  await copyText(`repa/${id}`)
+  flash(`copied repa/${id}`)
 }
 
 const tick = async box => {

@@ -18,7 +18,7 @@ MONGOD = ['docker', 'compose', '-f', REPO / 'compose.yaml', 'exec', '-T',
           'mongod']
 RESTORE = ['mongorestore', '--quiet', '--archive', '--gzip', '--oplogReplay',
            '--stopOnError']
-SCRATCH = 'somewhere-restore-test'
+SCRATCH = 'repa-restore-test'
 SCRATCH_PORT = 27019
 RESET_PASSWORD = '''
 db.getSiblingDB('admin').updateUser('mongot', {
@@ -33,13 +33,13 @@ def run(*command, **options):
 
 def dump():
     BACKUPS.mkdir(parents=True, exist_ok=True)
-    path = BACKUPS / f'{date.today()}.archive.gz'
+    path = BACKUPS / f'{date.today()}.repa.gz'
     partial = path.with_suffix('.partial')
     with partial.open('wb') as f:
         run(*MONGOD, 'mongodump', '--quiet', '--oplog', '--archive', '--gzip',
             stdout=f)
     partial.replace(path)
-    for old in sorted(BACKUPS.glob('*.archive.gz'))[:-KEEP]:
+    for old in sorted(BACKUPS.glob('*.repa.gz'))[:-KEEP]:
         old.unlink()
     print(f'{path.name}: {path.stat().st_size:,} bytes')
 
@@ -67,7 +67,7 @@ def problems(db):
 
 
 def test():
-    path = max(BACKUPS.glob('*.archive.gz'))
+    path = max(BACKUPS.glob('*.repa.gz'))
     compose = yaml.safe_load((REPO / 'compose.yaml').read_text())
     run('docker', 'run', '--rm', '--detach', '--name', SCRATCH, '--publish',
         f'127.0.0.1:{SCRATCH_PORT}:27017',

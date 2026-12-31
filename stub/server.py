@@ -12,7 +12,7 @@ APP_DIR = Path(__file__).resolve().parents[1] / 'interfaces/desktop/static'
 
 entries, attachments, places, storage = fixtures.build()
 store = Store(entries, attachments, places)
-app = FastAPI(title='now/here stub')
+app = FastAPI(title='repa stub')
 
 
 @app.middleware('http')

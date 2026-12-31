@@ -56,7 +56,7 @@ venv/bin/python vms.py
 ## Run every 4 hours (crontab)
 
 ```
-36 */4 * * * cd ~/Studio/somewhere/interfaces/vms && venv/bin/python vms.py
+36 */4 * * * cd ~/Studio/repa/interfaces/vms && venv/bin/python vms.py
 ```
 
 Cron needs its own Full Disk Access. In the same settings list, press +, then Cmd+Shift+G, and add `/usr/sbin/cron`. If it doesn't appear in the list, drag it there from Finder (Go > Go to Folder > `/usr/sbin`).

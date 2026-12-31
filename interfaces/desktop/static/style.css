@@ -24,7 +24,7 @@
   :root {
     --bg: #1e1e1e;
     --side-bg: #252525;
-    --fg: #e4e4e4;
+    --fg: #fff;
     --soft: #c6c6c6;
     --dim: #8c8c8c;
     --faint: #363636;
@@ -337,6 +337,7 @@ input.task { margin: 0 0.4em 0 0; vertical-align: -1px; cursor: pointer; }
 .entry.dropping { outline: 2px dashed var(--dim); }
 
 #stream-foot { color: var(--dim); }
+#stream-foot span { font-size: 9.5px; }
 
 @media (max-width: 1100px) {
   .entry { display: flex; flex-direction: column; }

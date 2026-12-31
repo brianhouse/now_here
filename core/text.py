@@ -2,7 +2,7 @@ import re
 
 from diff_match_patch import diff_match_patch
 
-LINK = re.compile(r'\bnh/([0-9a-f]{24})\b')
+LINK = re.compile(r'\b(?:repa|nh)/([0-9a-f]{24})\b')
 MARKER = r'^</?(?:ocr|transcript)>$'
 LINE_MARKUP = re.compile(r'^(#+|[-*+]\s+\[[ xX]\]|[-*+>]|\d+[.)])\s*')
 

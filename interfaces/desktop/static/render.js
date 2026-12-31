@@ -2,7 +2,7 @@ import { Marked } from './vendor/marked.esm.js'
 
 const ENTITIES = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }
 const URL = /\bhttps?:\/\/[^\s<>"')\]]+/g
-const NH = /\bnh\/([0-9a-f]{24})\b/g
+const LINK = /\b(?:repa|nh)\/([0-9a-f]{24})\b/g
 
 const TASK = /^((?:[ \t]*>)*[ \t]*(?:[-*+]|\d+[.)])[ \t]+)\[[ xX]\](?=[ \t]+\S)/
 const FENCE = /^(?:[ \t]*>)*[ \t]*(`{3,}|~{3,})/
@@ -70,11 +70,11 @@ const marked = new Marked({
 
 const renderPlain = text => escape(text)
   .replace(URL, url => `<a href="${url}" target="_blank" rel="noopener">${url}</a>`)
-  .replace(NH, (link, id) => `<a href="#entry/${id}">${link}</a>`)
+  .replace(LINK, (link, id) => `<a href="#entry/${id}">${link}</a>`)
   .replace(PLAIN_BLOCK, (block, kind, html) => blockHtml(kind, html))
 
 const renderMarkdown = text =>
-  marked.parse(text.replace(NH, (link, id) => `[${link}](#entry/${id})`))
+  marked.parse(text.replace(LINK, (link, id) => `[${link}](#entry/${id})`))
 
 export const renderContent = entry => entry.format === 'text'
   ? `<pre class="plain">${renderPlain(entry.content)}</pre>`

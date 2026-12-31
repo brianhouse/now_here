@@ -1,4 +1,4 @@
-# now/here
+# repa
 
 ## Overview
 
@@ -18,6 +18,7 @@ We are going to create a next-generation version.
 ## Decisions (2026-11-07)
 
 ### Project
+- Named repa (decided 2026-12-31). It was now/here, and the rebuild was called somewhere. `now_here` and `nh` now mean the old system, except in entry links (see Internal links)
 - Developed on the `somewhere` branch; the old system stays in use until the new one is ready, so no live compatibility is needed
 - Deployment target is undecided (main laptop, dedicated machine, or AWS), so treat it as config
 - Everything should run locally where possible, including AI (embeddings, auto-tagging, OCR, transcription) — no third-party AI APIs
@@ -36,10 +37,10 @@ We are going to create a next-generation version.
 - Auto-generated tags are distinguishable from manual ones, so they can be regenerated without clobbering manual edits
 
 ### Internal links
-- Entries link to other entries by writing `nh/<entry_id>` in the content — always entry ids, never searches
-- Keep the syntax so old entries work unchanged
+- Entries link to other entries by writing `repa/<entry_id>` in the content — always entry ids, never searches
+- `nh/<entry_id>`, the form from now/here, keeps working, so old entries work unchanged (decided 2026-12-31)
 - Upgrade: parse links on save, store them on the entry, and return backlinks
-- Match `nh/<id>` precisely rather than any `nh/` substring
+- Match `repa/<id>` and `nh/<id>` precisely rather than any `repa/` or `nh/` substring
 
 ### Streams
 - Clicking an entry opens a stream: the entries that share enough of its tags, newest first. It falls between "any tag" and "all tags", and no tag is the primary one

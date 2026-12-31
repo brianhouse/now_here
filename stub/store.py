@@ -12,7 +12,7 @@ THRESHOLD = math.log(1 / RARE_SHARE) + 0.1
 PLACE_RADIUS_KM = 2
 TASK = re.compile(r'^(\s*(?:[-*+]|\d+[.)])\s+)\[([ xX])\]', re.M)
 FENCE = re.compile(r'^\s*(```|~~~)', re.M)
-LINK = re.compile(r'\bnh/([0-9a-f]{24})\b')
+LINK = re.compile(r'\b(?:repa|nh)/([0-9a-f]{24})\b')
 QUOTED = re.compile(r'"([^"]+)"')
 
 dmp = diff_match_patch.diff_match_patch()

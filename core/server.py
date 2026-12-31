@@ -40,7 +40,7 @@ async def lifespan(app):
     await client.close()
 
 
-app = FastAPI(title='now/here', lifespan=lifespan)
+app = FastAPI(title='repa', lifespan=lifespan)
 
 
 def scope(needed):

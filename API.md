@@ -1,4 +1,4 @@
-# now/here API (draft)
+# repa API (draft)
 
 A first pass at scoping the core API endpoints. The decisions behind them are in `CLAUDE.md`. The assistant (sessions, proposals, and voice commands) is an interface with its own endpoints, described there.
 

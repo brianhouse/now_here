@@ -35,7 +35,7 @@ venv/bin/pip install -r requirements.txt
 Start the [API](../../README.md#start-and-stop) or the [stub](../../stub/README.md) first. Then, in another terminal:
 
 ```
-cd ~/Studio/somewhere/interfaces/desktop
+cd ~/Studio/repa/interfaces/desktop
 venv/bin/uvicorn server:app --port 8767
 ```
 

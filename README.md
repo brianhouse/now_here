@@ -1,6 +1,22 @@
-# now/here
+# repa
 
-A personal journal and notes system, in the middle of a rebuild. This branch holds the new version. The old one still runs from its own folder, `~/Studio/now_here`.
+repa /ˈreːpa/ (Swedish)
+
+1. To scratch, to leave a visible mark.
+2. To strip seeds or leaves from a stalk by hand.
+3. (casual) To rehearse. Short for repetera.
+
+Phrases
+repa mod: to pluck up courage
+repa sig: to recover, to get back on one's feet
+repa upp: to unravel
+
+Origin: common with riva, "to tear”; repa mod and repa sig from "to gather"
+
+A personal second-brain system.
+
+
+## Structure
 
 - `core/`: the API and its database settings ([details](core/README.md))
 - `interfaces/`: the [desktop app](interfaces/desktop/README.md), and the importers for [email](interfaces/email/README.md), [Notes](interfaces/notes/README.md), [reMarkable](interfaces/remarkable/README.md), and [Voice Memos](interfaces/vms/README.md)

@@ -43,5 +43,5 @@ venv/bin/pip install -r requirements.txt
 ## Run every 4 hours (crontab)
 
 ```
-31 */4 * * * cd ~/Studio/somewhere/interfaces/notes && venv/bin/python notes.py
+31 */4 * * * cd ~/Studio/repa/interfaces/notes && venv/bin/python notes.py
 ```

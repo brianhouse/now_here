@@ -1,4 +1,4 @@
-name: somewhere
+name: repa
 
 services:
   mongod:

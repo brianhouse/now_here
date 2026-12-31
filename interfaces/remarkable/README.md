@@ -31,7 +31,7 @@ venv/bin/pip install -r requirements.txt
 ## Run every 4 hours (crontab)
 
 ```
-0 */4 * * * cd ~/Studio/somewhere/interfaces/remarkable && venv/bin/python remarkable.py
+0 */4 * * * cd ~/Studio/repa/interfaces/remarkable && venv/bin/python remarkable.py
 ```
 
 If the tablet is not connected, it exits with "reMarkable not connected".
