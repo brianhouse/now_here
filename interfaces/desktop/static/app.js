@@ -172,7 +172,8 @@ const attachmentHtml = a => {
   const transcript = a.transcript
     ? `<details><summary>${a.kind === 'audio' ? 'transcript' : 'text'}</summary><pre>${escape(a.transcript)}</pre></details>`
     : ''
-  return `<div class="attachment">${media}<div class="name"><a href="${url}" target="_blank" rel="noopener">${name}</a></div>${transcript}</div>`
+  const download = `<a class="download" href="${url}" download="${name}" title="${name}" aria-label="download ${name}"><span class="glyph">⤓</span>${media ? '' : ` ${name}`}</a>`
+  return `<div class="attachment">${media}<div>${download}</div>${transcript}</div>`
 }
 
 const statusHtml = status => {
@@ -194,8 +195,7 @@ const placeHtml = e => {
 
 const controlsHtml = e => e.deleted
   ? '<a class="glyph undelete" title="restore">restore</a>'
-  : placeHtml(e) +
-    `<a class="glyph pin${e.pinned ? ' on' : ''}" title="${e.pinned ? 'unpin' : 'pin'}">${e.pinned ? '▲' : '△'}</a>` +
+  : `<a class="glyph pin" title="${e.pinned ? 'unpin' : 'pin'}">${e.pinned ? '▲' : '△'}</a>` +
     `<a class="glyph" href="#entry/${e.id}" title="permalink">#</a>` +
     `<a class="glyph copy" title="copy nh/ link">⧉</a>` +
     '<a class="glyph hist" title="history">⏲</a>' +
@@ -216,22 +216,20 @@ const fillEntry = (node, e) => {
   const locked = e.deleted ? ' disabled' : ''
   node.classList.toggle('selected', e.id === selectedId())
   node.innerHTML = `
+    <div class="dateline">
+      <span class="when" data-time="${localTime(e)}"><input class="date" value="${localTime(e)}" spellcheck="false"${locked}></span>${placeHtml(e)}
+      <span class="edited" hidden>edited</span>${statusHtml(e.status)}
+      <span class="tags${e.deleted ? ' locked' : ''}" title="click to edit tags">${tagLineHtml(e)}</span>
+      <span class="controls">${controlsHtml(e)}</span>
+    </div>
     <div class="text">
-      <div class="dateline">
-        <input class="date" value="${localTime(e)}" spellcheck="false"${locked}>
-        <span class="edited" hidden>edited</span>${statusHtml(e.status)}
-      </div>
       <div class="attachments">${e.attachments.map(attachmentHtml).join('')}</div>
       <div class="body">${e.content ? renderContent(e) : ''}</div>
       <textarea class="editor" hidden></textarea>
       ${hasDraft ? '<div class="draft">unsaved changes from before · <a class="draft-restore">restore</a> · <a class="draft-discard">discard</a></div>' : ''}
       <div class="history" hidden></div>
       ${e.backlinks?.length ? `<div class="backlinks">linked from: ${e.backlinks.map(b => `<a href="#entry/${b.id}">${escape(b.preview.slice(0, 40))}</a>`).join(' · ')}</div>` : ''}
-    </div>
-    <aside class="meta">
-      <div class="controls">${controlsHtml(e)}</div>
-      <div class="tags${e.deleted ? ' locked' : ''}" title="click to edit tags">${tagLineHtml(e)}</div>
-    </aside>`
+    </div>`
 }
 
 const entryNode = e => {
@@ -350,7 +348,7 @@ const adoptNew = saved => {
   const tags = saved.tags.map(t => t.name)
   state.view = { kind: 'entry', id: saved.id, tags, active: new Set(tags) }
   markSelected()
-  loadStream(true)
+  state.adopting = loadStream(true)
 }
 
 const home = () => {
@@ -739,7 +737,12 @@ const onStreamClick = async ev => {
     replaceEntry(await api.patch(id, { pinned: !e.pinned }))
     return refreshSidebar()
   }
-  if (target.closest('.tags') && !target.matches('.auto') && !e.deleted) return editTags(node)
+  if (target.closest('.tags') && !target.matches('.auto') && !e.deleted) {
+    // Saving redraws the entry, which would remove the tag field
+    await save({ stay: false })
+    await state.adopting
+    return editTags(nodeOf(id))
+  }
   if (target.matches('.hist')) return toggleHistory(node)
   if (target.matches('.copy')) return copyLink(id)
   if (target.matches('.del')) return deleteEntry(id)
@@ -999,7 +1002,10 @@ const wire = () => {
       text.value = picker.value
       filterNow()
     }
-    picker.addEventListener('change', setDay)
+    picker.addEventListener('change', () => {
+      setDay()
+      text.focus()
+    })
     text.addEventListener('change', () => {
       const typed = text.value.trim()
       picker.value = typed
@@ -1008,6 +1014,8 @@ const wire = () => {
     })
     $('button', day).addEventListener('click', () => {
       picker.value = text.value
+      // Safari closes the calendar only when the date field loses focus
+      picker.focus()
       picker.showPicker()
     })
   }

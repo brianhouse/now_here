@@ -37,11 +37,11 @@ A working document for the browser-based desktop app, designed before the API is
 | ^ pinned entry      | [ ] – [ ]  in [ ]  ⌕ [ ]  ×   (from ▽)    |
 | ^ pinned search     | ----------------------------------------- |
 | ------------------- |                                           |
-| 11-24  first line   | 2026-11-24 09:02  (Amherst)     # ⏲ x     |
+| 11-24  first line   | 2026-11-24 09:02 ⌖   grant nyc  △ # ⧉ ⏲ x |
 | 11-23  first line   | entry content (markdown)...               |
 | 11-22  first line   | - [ ] checklist item                      |
 | ...                 | ----------------------------------------- |
-|                     | 2026-11-20 14:10  (Easthampton) # ⏲ x     |
+|                     | 2026-11-20 14:10     grant      △ # ⧉ ⏲ x |
 |                     | an earlier entry in the stream...         |
 +---------------------+-------------------------------------------+
 ```
@@ -85,10 +85,11 @@ A working document for the browser-based desktop app, designed before the API is
 
 ### Stream pane
 - The selected entry is highlighted within its stream
-- Each entry: date and time (editable), place, tags (auto-generated ones marked as such), and three glyph controls: `#` (permalink), `⏲` (history), and `x` (delete); no edit or save glyphs
+- Each entry: date and time (editable), place, tags (auto-generated ones marked as such), and glyph controls: `⌖` (map) one space after the time, then at the right edge the tags, `△` (pin), `#` (permalink), `⧉` (copy link), `⏲` (history), and `x` (delete), all in the date's color; no edit or save glyphs
+- Click an entry's tags to edit them; auto-generated tags are in italics, and a click on one accepts it; a long list wraps onto more lines
 - Content: migrated entries render as preformatted plain text, exactly as now; new entries render as markdown (a per-entry format flag)
 - Conflict view if a save comes back as a conflict
-- Attachments: image viewer, PDF (the browser's built-in viewer), and audio player with seeking; all attachments go above the entry's text
+- Attachments: image viewer, PDF (the browser's built-in viewer), and audio player with seeking; all attachments go above the entry's text; under each, `⤓` downloads it (the filename is hover text, and shows only for files with no preview)
 - Generated text (`<transcript>` or `<ocr>` in the content) is drawn as a block with a border and a small label; text that isn't in the content is under its attachment, collapsible
 - History expands under the entry, newest first; possibly a diff view, and restoring an old version
 - "Linked from" (backlinks) per entry
