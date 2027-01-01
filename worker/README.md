@@ -4,6 +4,7 @@ Does the slow work on new entries. It asks the API for entries that need work, r
 
 | Step | What it does |
 |---|---|
+| `photo.py` | reads the location and time from a photo. The entry then gets the photo's location, unless you set one yourself. |
 | `pdf.py` | saves the text inside a PDF, so that search finds it. It skips reMarkable pages, which need OCR. |
 | `transcribe.py` | transcribes recordings in English and Spanish, and labels the speakers |
 
@@ -60,4 +61,4 @@ Write a file with three things, and add it to `STEPS` in `worker.py`:
 
 - `MODEL`: the name to store with the results
 - `wants(entry, attachment)`: true if the step handles this attachment
-- `read(data)`: takes the file's bytes, and returns `kind`, `text`, and optionally `segments`
+- `read(data)`: takes the file's bytes, and returns `kind`, `text`, and optionally `segments`. `photo.py` is the exception: it returns `location`, `time`, and `offset`

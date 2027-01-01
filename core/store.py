@@ -46,7 +46,7 @@ def names(entry, auto):
 def point(location):
     return location and {
         'type': 'Point', 'coordinates': [location['lon'], location['lat']],
-        'accuracy': location['accuracy']}
+        'accuracy': location.get('accuracy')}
 
 
 def lat_lon(point):
@@ -101,6 +101,14 @@ def place_name(location, places):
     near = [(distance(location, p), p) for p in places] if location else []
     return min(((d, p['name']) for d, p in near if d <= p['radius']),
                default=(None, None))[1]
+
+
+def entry_location(entry):
+    photos = [a['metadata']['location'] for a in entry['attachments']
+              if a.get('metadata', {}).get('location')]
+    if photos and not entry.get('location_set'):
+        return photos[0]
+    return entry['location']
 
 
 async def get(entry_id, session=None):
@@ -206,7 +214,8 @@ async def update_meta(entry_id, data):
         if 'type' in data:
             fields['type_confirmed'] = True
         if 'location' in data:
-            fields['location'] = point(data['location'])
+            fields |= {'location': point(data['location']),
+                       'location_set': True}
         was = entry.get('pinned', False)
         if data.get('pinned', was) != was:
             if data['pinned']:
@@ -416,7 +425,8 @@ def work(entry):
         'steps': entry.get('steps', []),
         'attachments': [
             {**file_info(a),
-             'text_done': 'text' in a and not a['text'].get('redo', False)}
+             'text_done': 'text' in a and not a['text'].get('redo', False),
+             'metadata_done': 'metadata' in a}
             for a in entry['attachments']]}
 
 
@@ -428,8 +438,8 @@ def detail(entry, places):
         'type_confirmed': entry.get('type_confirmed'),
         'steps': entry.get('steps', []),
         'attachments': [file_detail(a) for a in entry['attachments']],
-        'place': place_name(entry['location'], places),
-        'location': lat_lon(entry['location']),
+        'place': place_name(entry_location(entry), places),
+        'location': lat_lon(entry_location(entry)),
         'links': [str(i) for i in entry['links']]}
 
 

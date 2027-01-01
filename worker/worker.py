@@ -5,9 +5,10 @@ import requests
 import yaml
 
 import pdf
+import photo
 import transcribe
 
-STEPS = {'pdf': pdf, 'transcribe': transcribe}
+STEPS = {'photo': photo, 'pdf': pdf, 'transcribe': transcribe}
 
 config = yaml.safe_load(Path(__file__).with_name('config.yaml').read_text())
 API = config['api']
@@ -40,14 +41,25 @@ def send(entry, **results):
          json={'stamp': entry['stamp'], **results})
 
 
+def is_done(step, attachment):
+    return attachment['metadata_done' if step is photo else 'text_done']
+
+
+def save(step, entry, attachment, result):
+    if step is photo:
+        send(entry, attachments={attachment['id']: result})
+    else:
+        call('PUT', f"/attachments/{attachment['id']}/text",
+             json={'model': step.MODEL, **result})
+
+
 def run(name, entry, redo):
     step = STEPS[name]
     files = [a for a in entry['attachments'] if step.wants(entry, a)]
-    todo = [a for a in files if redo or not a['text_done']]
+    todo = [a for a in files if redo or not is_done(step, a)]
     for attachment in todo:
-        path = f"/attachments/{attachment['id']}"
-        result = step.read(call('GET', path).content)
-        call('PUT', f'{path}/text', json={'model': step.MODEL, **result})
+        data = call('GET', f"/attachments/{attachment['id']}").content
+        save(step, entry, attachment, step.read(data))
     ran_before = name in [past['step'] for past in entry['steps']]
     if todo or redo or not ran_before:
         send(entry, steps=[{'step': name,

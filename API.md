@@ -35,6 +35,7 @@ A first pass at scoping the core API endpoints. The decisions behind them are in
   - returns the full entry, but a token with only `capture` gets just `id` and `attachments`
 - `PUT /entries/{id}/content` (write): replace content; body `content` and `base_version`; returns `200` or `409`
 - `PATCH /entries/{id}` (write): metadata only (`pinned`, `tags`, `location`, `time`, and `type`); last write wins, no version entry
+  - a `location` set here always counts. Otherwise the entry has the location of its first photo that has one, or else the `location` from `POST /entries`
 - `DELETE /entries/{id}` (write): soft delete
 - `POST /entries/{id}/restore` (write): undo a soft delete
 - `GET /trash` (read): soft-deleted entries
@@ -69,9 +70,10 @@ A first pass at scoping the core API endpoints. The decisions behind them are in
 - `GET /unprocessed` (process): entries that need work and that nobody has changed for a minute, oldest first; params `limit`, `step`, and `model`
   - each item has `id`, `stamp`, `source`, `type`, `status`, `steps`, and `attachments`, which tell the worker what steps to run (OCR only for PDFs with source `remarkable`); the content comes from `GET /entries/{id}`
   - each attachment has `text_done`: false if it has no text yet, or if a reprocess asks for new text
+  - it also has `metadata_done`: false until `attachments` (below) was sent for it
   - there is no cursor, because an entry leaves the list once it is `done` or `failed`; ask again until the list is empty
   - `running` entries are in the list too, so that an entry isn't lost when the worker stops halfway; this assumes one worker at a time
-  - with `step`, it lists finished entries that have no run of that step; add `model` to include the ones whose newest run of it used a different model. Run only that step on them, ignore `text_done`, and send the run; that takes the entry off the list
+  - with `step`, it lists finished entries that have no run of that step; add `model` to include the ones whose newest run of it used a different model. Run only that step on them, ignore `text_done` and `metadata_done`, and send the run; that takes the entry off the list
 - `PUT /attachments/{id}/text` (process): save an attachment's text; body `kind` (`ocr`, `transcript`, or `extracted`), `text`, `model`, and `segments` (for audio: a list of `start`, `end`, `speaker`, and `text`; times are in seconds, and `speaker` is a label such as `S01`, or null)
   - `extracted` text (already inside a PDF) stays on the attachment only
   - for `ocr` and `transcript`, the first time, the API also adds the text to the end of the entry's content, or makes it the content if the entry is empty; this creates a version; the text goes in between `<ocr>` and `</ocr>` lines, or `<transcript>` and `</transcript>` lines; OCR text also adds the `ocr` tag and sets the entry's format to markdown
@@ -83,7 +85,7 @@ A first pass at scoping the core API endpoints. The decisions behind them are in
     - `steps`: the steps that ran, in order, e.g. `[{"step": "ocr", "model": null}, {"step": "tag", "model": "model-name"}]`; the API adds them to the end of the entry's list, with the time and the version. Send a step once it has finished for the whole entry, even if it found nothing; `model` is null if there was nothing for it to do (OCR on an entry with no PDF)
     - `tags`: replaces the auto tags, and leaves manual tags alone
     - `type`: a guess, stored with `type_confirmed: false`; add `type_confirmed: true` for a spoken tag; ignored if the entry's type is already confirmed
-    - `attachments`: by attachment id, the `location`, `time`, and `offset` from a photo's EXIF; stored on the attachment only
+    - `attachments`: by attachment id, the `location`, `time`, and `offset` from a photo's EXIF; stored on the attachment. Send it for a photo without EXIF too, as an empty object
     - `embedding`: `model` and `vector`
   - returns `409` (`stale`) if the stamp is old; nothing is saved, and the entry stays queued
 - Both writes return the same fields as an item in `GET /unprocessed`

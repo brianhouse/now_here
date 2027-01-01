@@ -124,7 +124,8 @@ async def stream(like, tags, q, start, end, place, text, cursor, limit):
 
     places = await store.places()
     words = [in_content(word) for word in (text or '').split()]
-    fields = ('time', 'offset', 'tags', 'location')
+    fields = ('time', 'offset', 'tags', 'location', 'location_set',
+              'attachments.metadata.location')
     matched = {}
     async for entry in db.entries.find({'$and': [query, *words]}, fields):
         shared = match(entry)
@@ -132,7 +133,8 @@ async def stream(like, tags, q, start, end, place, text, cursor, limit):
                 and (not start or local_date(entry) >= start)
                 and (not end or local_date(entry) <= end)
                 and (not place
-                     or store.place_name(entry['location'], places) == place)):
+                     or store.place_name(store.entry_location(entry), places)
+                     == place)):
             matched[store.position(entry, 'time')] = entry['_id'], shared
 
     positions = sorted((p for p in matched if not cursor or p < cursor),

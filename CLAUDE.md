@@ -25,11 +25,40 @@ We are going to create a next-generation version.
 - Network access (e.g. Tailscale) is out of scope for now; the API comes first
 
 ### Data and migration
-- All existing entries migrate as-is, with no content conversion; the one later change is OCR text added to old reMarkable pages (see Text from attachments)
+- All existing entries migrate as-is, with no content conversion. The one exception is a place name that matches no place (see The transfer). The one later change is OCR text added to old reMarkable pages (see Text from attachments)
 - Migration must preserve entry ids so existing internal links resolve
 - Markdown is a display concern for new entries, not a backend transformation; each entry has a format flag, so migrated entries keep rendering as preformatted plain text
 - Everything new is markdown, including text from interfaces; a migrated reMarkable page switches to markdown when OCR text is added, even if it already has typed text (decided 2026-12-26)
-- Timestamps are currently naive local time stored as if UTC; the new system needs real timezone handling (at least a UTC offset per entry) so entry times line up with photo and voice-memo times, and migrated entries assume a default timezone
+- Timestamps are currently naive local time stored as if UTC; the new system needs real timezone handling (at least a UTC offset per entry) so entry times line up with photo and voice-memo times, and migrated entries get a timezone from their location, or New York (see The transfer)
+
+### The transfer (step 7, not started)
+The transfer is the migration of the old now/here entries into repa.
+
+Decided 2026-12-31:
+- Timezone: an entry gets the timezone of its location. An entry with no usable location gets `America/New_York`. The offset is the one that the timezone had on the entry's date. The clock time stays as the old system shows it
+- Place names: an old place name is matched to a place without regard to case, extra spaces, or punctuation. Misspellings are not guessed
+- A place name that matches no place goes at the start of the entry's text, on its own line, so it isn't lost
+- Geotagged photos: if an old photo has a location, its entry uses it, as for new entries (see Location). Few or none are expected
+- An old page with both `_remarkable` and `_email` gets source `remarkable`, so its handwriting gets OCR. repa then no longer shows that it came by email
+
+Proposed:
+- Images and PDFs: copy each old file into `data/files` as an attachment, with a thumbnail. The old files stay in place
+- Save an added place name as a new version, because the old history only rebuilds from the text it was made for
+- Each named square in `places.yaml` becomes a place with a point and a radius. Some names cover several squares, so several places can share a name
+- Order: back up repa, do a trial run on a copy, compare the counts, then do the real run. The script only reads from the old system
+- The trial run lists the unmatched place names, the missing files, and the files with no entry
+
+Found in the old code (2026-12-31):
+- Times: an entry typed in the browser has the Mac's clock time, or a time typed by hand. Its location came from the browser on the same Mac, so the two agree if the Mac's clock followed the travel
+- Email, Notes, and reMarkable entries have no location unless they had a `place:` tag, and the old system dropped the UTC offset of emails and reMarkable pages. So they get New York, also when they were written elsewhere. Their clock time still shows as before, but the offset can be wrong
+- Until April 2020, an entry with no location got a default place, in the same timezone as New York. Those can't be told apart from real locations
+- Locations: the browser and `places.yaml` give geohashes of 12 characters. A name such as "greece" has only geohash letters, so check the length too, and list the unclear ones in the trial run
+- Place names typed as `place:` tags were saved in lowercase, with `.` changed to `_`
+- Files: `image` on an entry holds the file name without its extension, and `pdf` is true for a PDF. The file is `static/data/images/<last character of the name>/<name>.png`, or `.pdf`. An entry has one file at most
+- Old images became PNGs, but the Pillow version in use since at least October 2022 (9.3.0) keeps the EXIF, so those can still have a location
+
+Still to check:
+- The reMarkable's clock: if the tablet runs on UTC, the old pages have UTC times, and the transfer must convert them. Emailed pages have the time from the email's `Date` header instead, so check those separately
 
 ### Entries
 - Version history is essential: keep the reverse-patch history (currently content only)
@@ -123,7 +152,7 @@ We are going to create a next-generation version.
 
 ### Files
 - Text and metadata live in Mongo; originals (images, PDFs, and audio) live on disk
-- Originals are stored untouched (HEIC, m4a, and PDF as uploaded — the current PNG conversion drops EXIF), with derivatives generated alongside
+- Originals are stored untouched (HEIC, m4a, and PDF as uploaded; the old system converted images to PNG), with derivatives generated alongside
 - Derived text (OCR and transcripts) is stored on its attachment, and is also added to the entry's content (see Text from attachments); embeddings are stored on the entry; the files remain the source and can be reprocessed
 - An entry can have multiple attachments, each with its own id, type, and filename
 - All data lives in one gitignored `data/` folder in the repo root (decided 2026-12-16):
@@ -139,8 +168,8 @@ We are going to create a next-generation version.
 ### Processing pipeline
 - The API saves the entry immediately and marks it queued; workers do the slow work
 - Workers are separate local clients of the API, not part of the core: they talk only to the API, never to Mongo
-- One worker program in `worker/` at the repo root, with no subfolders (decided 2026-12-27; `worker.py`, `pdf.py`, and `transcribe.py` built 2026-12-30, the other steps not yet): `worker.py` finds entries and runs the steps in order, with one file per step (`pdf.py`, `ocr.py`, `transcribe.py`, `tag.py`, and `embed.py`), one `config.yaml` (`api` and `token`), and one `venv`. The steps depend on each other: tagging a recording needs its transcript first
-- Worker steps: PDF text extraction (PyMuPDF), OCR for reMarkable PDFs only (Ollama vision model), transcription, embedding, and tagging
+- One worker program in `worker/` at the repo root, with no subfolders (decided 2026-12-27; `worker.py`, `pdf.py`, and `transcribe.py` built 2026-12-30, `photo.py` 2026-12-31, the other steps not yet): `worker.py` finds entries and runs the steps in order, with one file per step (`photo.py`, `pdf.py`, `ocr.py`, `transcribe.py`, `tag.py`, and `embed.py`), one `config.yaml` (`api` and `token`), and one `venv`. The steps depend on each other: tagging a recording needs its transcript first
+- Worker steps: photo location and time (Pillow), PDF text extraction (PyMuPDF), OCR for reMarkable PDFs only (Ollama vision model), transcription, embedding, and tagging
 - Workers find work through an API query for unprocessed entries; no job queue (no Celery, Redis, or Mongo queue)
 - A worker processes an entry only once it has been untouched for about a minute
 - Workers send only results, never an edit of the content, through the API; the API itself adds OCR text and transcripts to the content (see Text from attachments)
@@ -155,7 +184,7 @@ We are going to create a next-generation version.
 - Voice commands (append, edit, and check off) are interpreted by the assistant, not the worker: the worker transcribes a command-type recording and hands it to the assistant, which turns it into a proposal (a full content edit)
 
 ### Text from attachments
-- OCR runs only on PDFs from the reMarkable interface (source `remarkable`); photos, other images, and other PDFs get none, and neither do pages emailed from the reMarkable, which keep source `email`, at least for now (decided 2026-12-25)
+- OCR runs only on PDFs from the reMarkable interface (source `remarkable`); photos, other images, and other PDFs get none, and neither do new pages emailed from the reMarkable, which keep source `email`, at least for now (decided 2026-12-25; old ones get source `remarkable`, decided 2026-12-31)
 - Migrated reMarkable pages get the full treatment too: OCR text in the content, the markers, and the `ocr` tag (decided 2026-12-25)
 - If the entry has no text, the OCR text becomes its content; if it has text, the OCR text is added to the end (decided 2026-12-25)
 - An entry gets the tag `ocr` when OCR text is added to it (decided 2026-12-25)
@@ -184,18 +213,26 @@ We are going to create a next-generation version.
 - Hybrid: candidate tags come from similar entries (vector search), and a local LLM picks from them, rarely adding new ones
 - Evaluate against existing hand tags (hide them and see what's recovered) before settling on an approach
 - Source markers (`_remarkable`, `_notes_app`, and `_email`) move to the `source` field as `remarkable`, `notes`, and `email`; migrated entries with no marker get `desktop` (proposed 2026-12-26)
-- Old reMarkable pages are entries with the `_remarkable` tag and a stored PDF. The old email connector gave emailed ones both `_remarkable` and `_email`; those get source `email`, so they get no OCR, like new ones (proposed 2026-12-25)
+- Old reMarkable pages are entries with the `_remarkable` tag and a stored PDF. The old email connector gave emailed ones both `_remarkable` and `_email`; those get source `remarkable`, so they get OCR (decided 2026-12-31)
 - When a page switches to markdown, its typed text is stored unchanged and keeps its line breaks (the app's renderer has `breaks` on), but extra spaces collapse, and characters like `#`, `*`, or a four-space indent can display as formatting
-- `date:` and `place:` facets are input shorthand, not tags, and are only needed for typed or spoken input
+- `date:` and `place:` facets are input shorthand, not tags, and are only needed for typed or spoken input. Not built yet (planned 2026-12-31):
+  - Today repa saves `place:name` and `date:...` as ordinary tags, and the entry's location and time don't change. Nothing in the API or the interfaces reads them (checked 2026-12-31)
+  - Build it in the API, when it saves an entry's tags. The email, Notes, reMarkable, and desktop interfaces already send the words as tags, so they need no change. The Voice Memos interface sends no tags
+  - `place:name` becomes the location of that place, and the tag goes away. It counts as a location set explicitly, so a photo's location doesn't replace it
+  - `date:` becomes the entry's time in the same way
+  - If no place matches, or the date can't be read, the tag stays, so nothing is lost
+  - Names match by the same rules as in the transfer. Email, Notes, and the desktop app split tags at spaces, so a name of two words needs a form like `place:new-york`, and a hyphen must match a space
+  - It needs the list of places, which the transfer fills in
 
 ### Location
 - A GeoJSON point with a 2dsphere index, plus accuracy when the device reports it
 - Places become a collection (a name plus a point and radius; polygons are left out until something needs them), resolved at query time — replacing the 4-character geohash prefixes in `places.yaml`
-- Migration: the current location field mixes geohashes and raw place names; separate them (the geohash alphabet lacks a, i, l, and o)
+- Migration: the current location field mixes geohashes and raw place names; separate them (the geohash alphabet lacks a, i, l, and o; see The transfer for the rules)
 - Location is per entry: the capturing device (phone, watch, or web) attaches its location at capture; no continuous GPS track
 - Images keep their EXIF; the worker reads GPS, capture time, and UTC offset (`OffsetTimeOriginal`) from each image and stores them on the attachment
 - Upload paths must preserve photo location (the iOS share sheet and some photo pickers strip it)
-- An entry's location, in order of precedence: set explicitly, from a photo's EXIF, or from the device at capture (not built: a photo's location stays on the photo for now)
+- An entry's location, in order of precedence: set explicitly (a `PATCH`, which marks the entry with `location_set`), from a photo's EXIF, or from the device at capture (built 2026-12-31)
+- The API picks the location when it reads the entry, so the device's location is never overwritten, and it comes back if the photo is removed. With several photos, the first one with a location counts
 - A location gives the entry's timezone (via a location-to-timezone lookup), as does a photo's EXIF offset
 
 ### Editing and sync
@@ -341,7 +378,7 @@ The core replaces the stub and keeps its routes, so the desktop app and the inte
 4. Backup routine, with a tested restore (done 2026-12-26; moved up 2026-12-25, because the Notes interface deletes each note after posting it)
 5. Recents, pins, tags, places, streams, and keyword search; the desktop app can switch from the stub now (done 2026-12-27)
 6. Worker endpoints: find unprocessed entries, and write transcripts, tags, and vectors (done 2026-12-27; the worker is separate, see Processing pipeline)
-7. Migration of the old entries
+7. Migration of the old entries (see The transfer)
 8. Search by meaning, which needs vectors from a worker first
 
 ## First steps
