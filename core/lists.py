@@ -26,7 +26,8 @@ def factors(entry):
 
 
 def local_date(entry):
-    return (entry['time'] + timedelta(minutes=entry['offset'])).date()
+    offset = store.entry_offset(entry)
+    return (entry['time'] + timedelta(minutes=offset)).date()
 
 
 def pattern(text):

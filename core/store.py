@@ -1,9 +1,11 @@
 import math
 from datetime import datetime, timedelta, timezone
+from zoneinfo import ZoneInfo
 
 from bson import ObjectId
 from bson.binary import Binary, BinaryVectorDtype
 from pymongo import DESCENDING, ReturnDocument
+from tzfpy import get_tz
 
 from db import client, db
 from text import add_block, links, merge, preview, reverse_patch, rewind
@@ -109,6 +111,15 @@ def entry_location(entry):
     if photos and not entry.get('location_set'):
         return photos[0]
     return entry['location']
+
+
+def entry_offset(entry):
+    location = entry_location(entry)
+    zone = location and get_tz(*location['coordinates'])
+    if not zone:
+        return entry['offset']
+    local = entry['time'].astimezone(ZoneInfo(zone))
+    return int(local.utcoffset().total_seconds() // 60)
 
 
 async def get(entry_id, session=None):
@@ -394,7 +405,8 @@ async def changes(since, limit):
 def summary(entry):
     return {
         'id': str(entry['_id']),
-        **{k: entry[k] for k in ('time', 'offset', 'tags', 'type', 'format')},
+        **{k: entry[k] for k in ('time', 'tags', 'type', 'format')},
+        'offset': entry_offset(entry),
         'preview': preview(entry['content']),
         'attachment_types': sorted({a['kind'] for a in entry['attachments']}),
         'thumbnail': next((str(a['id']) for a in entry['attachments']

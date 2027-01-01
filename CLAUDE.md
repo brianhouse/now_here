@@ -35,30 +35,34 @@ We are going to create a next-generation version.
 The transfer is the migration of the old now/here entries into repa.
 
 Decided 2026-12-31:
-- Timezone: an entry gets the timezone of its location. An entry with no usable location gets `America/New_York`. The offset is the one that the timezone had on the entry's date. The clock time stays as the old system shows it
+- Timezone: an entry gets the timezone of its location. An entry with no usable location gets `America/New_York`. The offset is the one that the timezone had on the entry's date. The clock time stays as the old system shows it, except on reMarkable pages
+- reMarkable pages (`_remarkable` without `_email`): the stored time is UTC, so convert it to New York time. This can also change the date. The evidence is the user's spot check: many pages show 1 or 2 AM, but were likely written at 9 or 10 PM
+- Emailed reMarkable pages (`_remarkable` and `_email`): keep the time from the email, with no UTC conversion
 - Place names: an old place name is matched to a place without regard to case, extra spaces, or punctuation. Misspellings are not guessed
-- A place name that matches no place goes at the start of the entry's text, on its own line, so it isn't lost
+- A place name that matches no place goes at the start of the entry's text, on its own line with a blank line after it, so it isn't lost
 - Geotagged photos: if an old photo has a location, its entry uses it, as for new entries (see Location). Few or none are expected
 - An old page with both `_remarkable` and `_email` gets source `remarkable`, so its handwriting gets OCR. repa then no longer shows that it came by email
-
-Proposed:
 - Images and PDFs: copy each old file into `data/files` as an attachment, with a thumbnail. The old files stay in place
 - Save an added place name as a new version, because the old history only rebuilds from the text it was made for
 - Each named square in `places.yaml` becomes a place with a point and a radius. Some names cover several squares, so several places can share a name
+- An entry with no source marker gets source `desktop` (see Tagging)
 - Order: back up repa, do a trial run on a copy, compare the counts, then do the real run. The script only reads from the old system
 - The trial run lists the unmatched place names, the missing files, and the files with no entry
 
 Found in the old code (2026-12-31):
 - Times: an entry typed in the browser has the Mac's clock time, or a time typed by hand. Its location came from the browser on the same Mac, so the two agree if the Mac's clock followed the travel
-- Email, Notes, and reMarkable entries have no location unless they had a `place:` tag, and the old system dropped the UTC offset of emails and reMarkable pages. So they get New York, also when they were written elsewhere. Their clock time still shows as before, but the offset can be wrong
+- Email, Notes, and reMarkable entries have no location unless they had a `place:` tag, and the old system dropped the UTC offset of emails and reMarkable pages. So they get New York, also when they were written elsewhere. Except on converted reMarkable pages, their clock time still shows as before, but the offset can be wrong
 - Until April 2020, an entry with no location got a default place, in the same timezone as New York. Those can't be told apart from real locations
 - Locations: the browser and `places.yaml` give geohashes of 12 characters. A name such as "greece" has only geohash letters, so check the length too, and list the unclear ones in the trial run
 - Place names typed as `place:` tags were saved in lowercase, with `.` changed to `_`
 - Files: `image` on an entry holds the file name without its extension, and `pdf` is true for a PDF. The file is `static/data/images/<last character of the name>/<name>.png`, or `.pdf`. An entry has one file at most
 - Old images became PNGs, but the Pillow version in use since at least October 2022 (9.3.0) keeps the EXIF, so those can still have a location
 
-Still to check:
-- The reMarkable's clock: if the tablet runs on UTC, the old pages have UTC times, and the transfer must convert them. Emailed pages have the time from the email's `Date` header instead, so check those separately
+Still to check, or to watch for:
+- Winter reMarkable pages: they should be 5 hours late, and summer pages 4. If winter pages are 4 hours late too, the clock isn't on UTC
+- Emailed reMarkable pages: look at a few, to see that their times are right
+- A reMarkable page whose time was corrected by hand in the old system: the conversion would shift it again, and nothing on the entry marks it
+- Edit history: its times come from the Mac's clock, also on reMarkable pages, so they get no UTC conversion
 
 ### Entries
 - Version history is essential: keep the reverse-patch history (currently content only)
@@ -115,7 +119,7 @@ Still to check:
 - Places: create, edit, and delete
 - Each entry has one processing status: queued, running, done, or failed; a failure names the step and the error; a failed entry can be reprocessed from that step (or fully, e.g. after a model change); the worker doesn't retry a failed entry by itself (built 2026-12-30)
 - "Changes since" includes soft deletes, metadata changes, worker results, and processing status changes
-- Times are returned in UTC plus the original UTC offset
+- Times are returned in UTC plus a UTC offset, which comes from the entry's location if it has one (see Location)
 - Lists include place names (a lookup per entry, or a cached place id refreshed when places change)
 
 ### Authentication (proposed)
@@ -212,7 +216,7 @@ Still to check:
 ### Tagging
 - Hybrid: candidate tags come from similar entries (vector search), and a local LLM picks from them, rarely adding new ones
 - Evaluate against existing hand tags (hide them and see what's recovered) before settling on an approach
-- Source markers (`_remarkable`, `_notes_app`, and `_email`) move to the `source` field as `remarkable`, `notes`, and `email`; migrated entries with no marker get `desktop` (proposed 2026-12-26)
+- Source markers (`_remarkable`, `_notes_app`, and `_email`) move to the `source` field as `remarkable`, `notes`, and `email`; migrated entries with no marker get `desktop` (decided 2026-12-31)
 - Old reMarkable pages are entries with the `_remarkable` tag and a stored PDF. The old email connector gave emailed ones both `_remarkable` and `_email`; those get source `remarkable`, so they get OCR (decided 2026-12-31)
 - When a page switches to markdown, its typed text is stored unchanged and keeps its line breaks (the app's renderer has `breaks` on), but extra spaces collapse, and characters like `#`, `*`, or a four-space indent can display as formatting
 - `date:` and `place:` facets are input shorthand, not tags, and are only needed for typed or spoken input. Not built yet (planned 2026-12-31):
@@ -233,7 +237,9 @@ Still to check:
 - Upload paths must preserve photo location (the iOS share sheet and some photo pickers strip it)
 - An entry's location, in order of precedence: set explicitly (a `PATCH`, which marks the entry with `location_set`), from a photo's EXIF, or from the device at capture (built 2026-12-31)
 - The API picks the location when it reads the entry, so the device's location is never overwritten, and it comes back if the photo is removed. With several photos, the first one with a location counts
-- A location gives the entry's timezone (via a location-to-timezone lookup), as does a photo's EXIF offset
+- A location gives the entry's timezone, through an offline lookup with `tzfpy` (built 2027-01-01). Like the location, the API works it out when it reads the entry. Only the offset changes, never the moment in time
+- The client's offset counts only for an entry with no location. A location at sea gets the zone of its longitude
+- A photo's EXIF offset doesn't set the entry's timezone: without a location, the client's offset is the better guess, because the photo can be from another day or season
 
 ### Editing and sync
 - Saving: ⌘S, or switching context (another entry, another stream, or leaving the page); each save is a version; no edit mode and no save button
@@ -319,6 +325,7 @@ Every interface is a client of the same API, with its own token (see Authenticat
 
 ### reMarkable
 - Ingestion only: `interfaces/remarkable/` (SSH over USB, pulls the "Quick sheets" notebook as PDF, one entry per page); tested against the stub
+- New pages get New York's UTC offset, because a page has no location to take a timezone from (decided and built 2027-01-01)
 - Pages go through handwriting OCR
 
 ### Email

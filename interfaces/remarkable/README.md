@@ -9,7 +9,7 @@ Pulls the "Quick sheets" notebook from a reMarkable over USB. Each page becomes 
 - A page tagged `cont` joins the page before it, so one entry can have several pages
 - Blank pages (no `.rm` file) and deleted pages are skipped
 - A page group is skipped until it has been untouched for an hour (`SETTLE`), so a half-written page or a missing `cont` page is not posted early
-- Capture time is the first page's modification time; the UTC offset is this machine's local offset at that moment
+- Capture time is the first page's modification time; the UTC offset is New York's at that moment, whatever timezone the tablet or this machine is set to (`ZONE` in `remarkable.py`)
 - Posts with `source: remarkable` and `source_id` set to the first page's id, so re-runs do not duplicate
 - If the returned entry already has an attachment, it does not upload the PDF again
 

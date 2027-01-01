@@ -2,8 +2,9 @@ import io
 import json
 import sys
 import time
-from datetime import datetime, timezone
+from datetime import datetime
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 import paramiko
 import requests
@@ -14,6 +15,7 @@ HOST = '10.11.99.1'
 XOCHITL = '/home/root/.local/share/remarkable/xochitl'
 NOTEBOOK = 'Quick sheets'
 SETTLE = 3600
+ZONE = ZoneInfo('America/New_York')
 
 config = yaml.safe_load(Path(__file__).with_name('config.yaml').read_text())
 API = config.get('api') or 'http://localhost:8765/api'
@@ -62,9 +64,9 @@ def group_pages(ids, tags, mtimes):
 
 
 def capture_time(mtime):
-    utc = datetime.fromtimestamp(mtime, timezone.utc)
-    offset = utc.astimezone().utcoffset().total_seconds() // 60
-    return utc.isoformat(timespec='seconds'), int(offset)
+    when = datetime.fromtimestamp(mtime, ZONE)
+    offset = when.utcoffset().total_seconds() // 60
+    return when.isoformat(timespec='seconds'), int(offset)
 
 
 def post(group, pdf):

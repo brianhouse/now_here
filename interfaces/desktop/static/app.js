@@ -48,6 +48,8 @@ const parseLocal = (text, offset) => {
   return Number.isNaN(utc) ? null : new Date(utc).toISOString().replace(/\.\d+Z$/, '+00:00')
 }
 
+const offsetAt = time => -new Date(time).getTimezoneOffset()
+
 const shortDate = e => {
   const t = localTime(e)
   return t.startsWith(String(new Date().getFullYear())) ? t.slice(5, 10) : t.slice(0, 10)
@@ -495,7 +497,7 @@ const removeEntry = async id => {
 const newEntryData = (id, extra = {}) => ({
   id,
   time: isoNow(),
-  offset: -new Date().getTimezoneOffset(),
+  offset: offsetAt(Date.now()),
   content: '',
   format: 'markdown',
   tags: [],
@@ -821,8 +823,14 @@ const onStreamChange = async ev => {
       target.value = localTime(e)
       return flash('dates look like 2026-11-24 09:30')
     }
-    if (e.isNew) return remember({ ...e, time })
-    replaceEntry(await api.patch(e.id, { time }))
+    if (e.isNew) {
+      const offset = offsetAt(time)
+      return remember({ ...e, time: parseLocal(target.value, offset), offset })
+    }
+    const saved = await api.patch(e.id, { time })
+    // the new date can be on the other side of a clock change
+    replaceEntry(saved.offset === e.offset ? saved
+      : await api.patch(e.id, { time: parseLocal(target.value, saved.offset) }))
     return refreshSidebar()
   }
 }
