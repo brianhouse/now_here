@@ -90,10 +90,10 @@ def search(q: str, cursor: str | None = None, limit: int = 40):
 def stream(like: str | None = None, tags: str | None = None,
            q: str | None = None, start: str | None = None,
            end: str | None = None, place: str | None = None,
-           text: str | None = None, cursor: str | None = None,
-           limit: int = 30):
+           source: str | None = None, text: str | None = None,
+           cursor: str | None = None, limit: int = 30):
     return store.stream(like, tags.split(',') if tags else None, q, start,
-                        end, place, text, cursor, limit)
+                        end, place, source, text, cursor, limit)
 
 
 @app.get('/api/entries/{entry_id}')

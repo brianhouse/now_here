@@ -75,7 +75,8 @@ brings them up into the audible range.
 Budget still too high on fabrication. Guidelines attached.
 """, {'attach': ['guidelines']}),
     ('grant-deadline', '2026-11-03 09:00', -300, 'amherst', ['grant'], [],
-     'markdown', 'Deadline is the 15th. Letters due a week before.', {}),
+     'markdown', 'Deadline is the 15th. Letters due a week before.',
+     {'source': 'email'}),
     ('grant-budget', '2026-10-28 13:20', -240, 'amherst',
      ['grant', 'macrophones'], ['budget'], 'markdown',
      """| item | cost |
@@ -104,7 +105,7 @@ works better than the open fifth.""", {}),
 - listening walk around the quad
 - reading: the soundscape chapter
 - assignment: record one room three ways
-""", {}),
+""", {'source': 'remarkable'}),
     ('class-idea', '2026-11-02 16:30', -300, 'northampton',
      ['sound_and_space', 'ideas'], ['architecture'], 'markdown',
      'What if the final project is a room that tunes itself?', {}),
@@ -139,7 +140,8 @@ sensors. Bring one next time.""", {}),
     ('studio-1', '2026-11-06 15:45', -300, 'easthampton', ['studio'], [],
      'markdown', 'Cleared the bench. Found three power supplies.', {}),
     ('ideas-1', '2026-11-05 07:30', -300, 'amherst', ['ideas'], [],
-     'markdown', 'A record that plays slower each time.', {}),
+     'markdown', 'A record that plays slower each time.',
+     {'source': 'remarkable'}),
     ('music-1', '2026-11-04 22:10', -300, 'amherst', ['music', 'synth'], [],
      'markdown', 'Track sketch: 112 bpm, the hats are too busy.', {}),
     ('home-1', '2026-11-01 11:00', -240, 'amherst', ['home'], [], 'markdown',
@@ -289,6 +291,6 @@ def build():
             'status': extra.get('status', {'state': 'done'}),
             'attachments': attached,
             'deleted': None,
-            'source': 'desktop',
+            'source': extra.get('source', 'desktop'),
         })
     return entries, attachments, PLACES, root

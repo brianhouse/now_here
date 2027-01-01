@@ -156,11 +156,12 @@ const filters = () => ({
   start: $('#f-start').value,
   end: $('#f-end').value,
   place: $('#f-place').value,
+  source: $('#f-source').value,
   text: $('#f-text').value.trim()
 })
 
 const clearFilters = () => {
-  for (const id of ['#f-start', '#f-end', '#f-place', '#f-text']) $(id).value = ''
+  for (const id of ['#f-start', '#f-end', '#f-place', '#f-source', '#f-text']) $(id).value = ''
 }
 
 const showFilters = open => {
@@ -1048,6 +1049,7 @@ const wire = () => {
     })
   }
   $('#f-place').addEventListener('change', filterNow)
+  $('#f-source').addEventListener('change', filterNow)
   $('#f-text').addEventListener('input', () => {
     clearTimeout(filterTimer)
     filterTimer = setTimeout(filterNow, 300)
@@ -1105,7 +1107,7 @@ const init = async () => {
   wire()
   state.places = (await api.places()).items
   $('#f-place').insertAdjacentHTML('beforeend',
-    state.places.map(p => `<option>${escape(p.name)}</option>`).join(''))
+    [...new Set(state.places.map(p => p.name))].map(name => `<option>${escape(name)}</option>`).join(''))
   await refreshSidebar()
   await route()
   recoverNewDrafts()

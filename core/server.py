@@ -27,6 +27,7 @@ Time = Annotated[AwareDatetime,
 Tag = Annotated[str, StringConstraints(strip_whitespace=True, to_lower=True,
                                        min_length=1)]
 Step = Annotated[str, StringConstraints(pattern='^[a-z_]+$')]
+Source = Literal['desktop', 'mobile', 'vms', 'email', 'notes', 'remarkable']
 Limit = Annotated[int, Query(ge=1, le=200)]
 Uploads = Annotated[list[UploadFile], File(alias='files')]
 Bearer = Annotated[HTTPAuthorizationCredentials | None,
@@ -74,8 +75,7 @@ class NewEntry(BaseModel):
     time: Time | None = None
     offset: int = 0
     location: Location | None = None
-    source: Literal['desktop', 'mobile', 'vms', 'email', 'notes',
-                    'remarkable']
+    source: Source
     source_id: str | None = None
 
 
@@ -330,10 +330,10 @@ async def derive(entry_id: Id, data: Derived, token: Process):
 async def stream(token: Read, like: Id | None = None, tags: str | None = None,
                  q: str | None = None, start: date | None = None,
                  end: date | None = None, place: str | None = None,
-                 text: str | None = None, cursor: str | None = None,
-                 limit: Limit = 30):
+                 source: Source | None = None, text: str | None = None,
+                 cursor: str | None = None, limit: Limit = 30):
     return await lists.stream(like, tags.split(',') if tags else None, q,
-                              start, end, place, text, cursor, limit)
+                              start, end, place, source, text, cursor, limit)
 
 
 @app.get('/api/pinned')

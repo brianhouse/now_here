@@ -15,6 +15,7 @@ THRESHOLD = math.log(1 / RARE_SHARE) + 0.1
 QUOTED = re.compile(r'"([^"]+)"')
 LIVE = {'deleted': None}
 OCR_TAG = 'ocr'
+SOURCE = 'source:'
 
 
 def tag_names(entry):
@@ -52,7 +53,9 @@ async def parse(q):
     tokens = [t for t in re.split(r'[,\s]+', QUOTED.sub(' ', q).lower()) if t]
     required = [t[1:] for t in tokens if t[0] == '+' and t[1:]]
     excluded = [t[1:] for t in tokens if t[0] == '-' and t[1:]]
-    plain = [t for t in tokens if t[0] not in '+-' or not t[1:]]
+    sources = [t.removeprefix(SOURCE) for t in tokens if t.startswith(SOURCE)]
+    plain = [t for t in tokens if not t.startswith(SOURCE)
+             and (t[0] not in '+-' or not t[1:])]
     used = await db.entries.distinct(
         'tags.name', LIVE | {'tags.name': {'$in': plain}})
     tags = [t for t in plain if t in used]
@@ -64,6 +67,8 @@ async def parse(q):
         clauses.append({'tags.name': {'$all': required}})
     if excluded:
         clauses.append({'tags.name': {'$nin': excluded}})
+    if sources:
+        clauses.append({'source': {'$in': sources}})
     return {'$and': clauses}, {*tags, *required}
 
 
@@ -111,7 +116,8 @@ async def smart(origin, active):
     return query, set(active or mine), match
 
 
-async def stream(like, tags, q, start, end, place, text, cursor, limit):
+async def stream(like, tags, q, start, end, place, source, text, cursor,
+                 limit):
     if q:
         query, wanted = await parse(q)
 
@@ -124,11 +130,13 @@ async def stream(like, tags, q, start, end, place, text, cursor, limit):
         query, wanted, match = LIVE, set(), lambda entry: []
 
     places = await store.places()
-    words = [in_content(word) for word in (text or '').split()]
+    narrow = [in_content(word) for word in (text or '').split()]
+    if source:
+        narrow.append({'source': source})
     fields = ('time', 'offset', 'tags', 'location', 'location_set',
               'attachments.metadata.location')
     matched = {}
-    async for entry in db.entries.find({'$and': [query, *words]}, fields):
+    async for entry in db.entries.find({'$and': [query, *narrow]}, fields):
         shared = match(entry)
         if (shared is not None
                 and (not start or local_date(entry) >= start)

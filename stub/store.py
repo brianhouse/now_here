@@ -13,6 +13,7 @@ PLACE_RADIUS_KM = 2
 TASK = re.compile(r'^(\s*(?:[-*+]|\d+[.)])\s+)\[([ xX])\]', re.M)
 FENCE = re.compile(r'^\s*(```|~~~)', re.M)
 LINK = re.compile(r'\b(?:repa|nh)/([0-9a-f]{24})\b')
+SOURCE = 'source:'
 QUOTED = re.compile(r'"([^"]+)"')
 
 dmp = diff_match_patch.diff_match_patch()
@@ -177,12 +178,15 @@ class Store:
         phrases = QUOTED.findall(q)
         known = self.known_tags()
         query = {'any': set(), 'all': set(), 'none': set(),
-                 'phrases': [p.lower() for p in phrases], 'words': []}
+                 'phrases': [p.lower() for p in phrases], 'words': [],
+                 'sources': set()}
         for token in re.split(r'[,\s]+', QUOTED.sub(' ', q)):
             token = token.strip().lower()
             if not token:
                 continue
-            if token[0] in '+-' and len(token) > 1:
+            if token.startswith(SOURCE):
+                query['sources'].add(token.removeprefix(SOURCE))
+            elif token[0] in '+-' and len(token) > 1:
                 query['all' if token[0] == '+' else 'none'].add(token[1:])
             elif token in known:
                 query['any'].add(token)
@@ -196,6 +200,7 @@ class Store:
         return ((not query['any'] or tags & query['any'])
                 and query['all'] <= tags
                 and not tags & query['none']
+                and (not query['sources'] or e['source'] in query['sources'])
                 and all(p in text for p in query['phrases'])
                 and all(w in text for w in query['words']))
 
@@ -238,7 +243,7 @@ class Store:
                 yield e, shared
 
     def stream(self, like=None, tags=None, q=None, start=None, end=None,
-               place=None, text=None, cursor=None, limit=30):
+               place=None, source=None, text=None, cursor=None, limit=30):
         stream_tags = []
         if q:
             query = self.parse(q)
@@ -260,6 +265,7 @@ class Store:
                 if (not start or local_date(e) >= start)
                 and (not end or local_date(e) <= end)
                 and (not place or e['place'] == place)
+                and (not source or e['source'] == source)
                 and all(w in e['content'].lower() for w in words)]
         matched = {e['id']: m for e, m in hits}
         chunk, nxt = self.page([e for e, _ in hits], cursor, limit)

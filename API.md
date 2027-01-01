@@ -19,6 +19,7 @@ A first pass at scoping the core API endpoints. The decisions behind them are in
 - `GET /entries` (read): recent entries as summaries, without the pinned ones (see Pins); params `cursor` and `limit`
 - `GET /entries/search` (read): search, returning summaries, newest first, plus `mode_used`; params `q`, `cursor`, and `limit`
   - in `q`, a word that is a tag finds entries with that tag (several tags: any of them), `+tag` requires a tag, `-tag` excludes it, and other words and `"quoted phrases"` must all be in the text, the tags, or the text inside an attached PDF
+  - `source:remarkable` in `q` keeps only entries with that source (several: any of them)
   - the rest of this list comes with search by meaning (step 8), along with snippets and scores
   - `mode` is optional: `hybrid` by default, or `keyword` or `semantic` as an override (for the assistant and debugging)
   - if embeddings are unavailable (Ollama down), falls back to keyword and says so in the response
@@ -56,7 +57,7 @@ A first pass at scoping the core API endpoints. The decisions behind them are in
 ## Streams
 - `GET /stream` (read): full entries in time order, each with `matched` (the tags that pulled it in), plus `total` and `stream_tags`
   - what to show: `like` (an entry id, for its smart stream), `tags` (comma-separated; with `like`, the tags still switched on), or `q` (a search); with none of these, every entry
-  - filters within the stream: `start`, `end`, `place`, and `text`
+  - filters within the stream: `start`, `end`, `place`, `source`, and `text`
   - membership rules are in `CLAUDE.md`, under "Streams"
 
 ## Pins

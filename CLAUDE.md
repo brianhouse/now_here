@@ -31,8 +31,22 @@ We are going to create a next-generation version.
 - Everything new is markdown, including text from interfaces; a migrated reMarkable page switches to markdown when OCR text is added, even if it already has typed text (decided 2026-12-26)
 - Timestamps are currently naive local time stored as if UTC; the new system needs real timezone handling (at least a UTC offset per entry) so entry times line up with photo and voice-memo times, and migrated entries get a timezone from their location, or New York (see The transfer)
 
-### The transfer (step 7, not started)
-The transfer is the migration of the old now/here entries into repa.
+### The transfer (step 7, run 2027-01-01)
+The transfer is the migration of the old now/here entries into repa. `core/transfer.py` does it.
+
+What happened:
+- The first run filled repa itself, after a backup, with no trial run on a copy (decided 2027-01-01). repa held only a few entries of its own, and `undo` can take the transferred ones out again
+- 15,732 of the 15,733 entries came over, with 538 images and 354 PDFs. No files were missing. 89 photos had a location, and one place name matched no place
+- The entry that failed is an empty record with no text, tags, or time, so it was left out. The script now treats missing text, tags, or history as empty, so a later run adds that entry
+- 65 old files had no entry. 48 match a file that is in repa, 2 are blank, and the user deleted the entries of the other 15 on purpose. None were added
+
+How the script works:
+- `transfer.py` adds each old entry whose id isn't in repa yet, so a later run picks up new now/here entries. It doesn't pick up edits to old entries that are already in repa
+- Transferred entries and places have a `transferred` field. `transfer.py undo` removes only those, with their files, versions, and pins. It asks first, and says how many have text that changed in repa since
+- It prints the counts, and writes the lists of what to check to `data/transfer-DATE.txt`
+- Old versions have the author `now_here`. An added place name has the author `transfer`
+- The circle of a place covers its whole square, so it reaches a little past the edges. Where circles overlap, the nearest center counts
+- A location that is neither a geohash of 12 characters nor a known place name goes into the text, like an unmatched place name
 
 Decided 2026-12-31:
 - Timezone: an entry gets the timezone of its location. An entry with no usable location gets `America/New_York`. The offset is the one that the timezone had on the entry's date. The clock time stays as the old system shows it, except on reMarkable pages
@@ -40,20 +54,20 @@ Decided 2026-12-31:
 - Emailed reMarkable pages (`_remarkable` and `_email`): keep the time from the email, with no UTC conversion
 - Place names: an old place name is matched to a place without regard to case, extra spaces, or punctuation. Misspellings are not guessed
 - A place name that matches no place goes at the start of the entry's text, on its own line with a blank line after it, so it isn't lost
-- Geotagged photos: if an old photo has a location, its entry uses it, as for new entries (see Location). Few or none are expected
+- Geotagged photos: if an old photo has a location, its entry uses it, as for new entries (see Location)
 - An old page with both `_remarkable` and `_email` gets source `remarkable`, so its handwriting gets OCR. repa then no longer shows that it came by email
 - Images and PDFs: copy each old file into `data/files` as an attachment, with a thumbnail. The old files stay in place
 - Save an added place name as a new version, because the old history only rebuilds from the text it was made for
 - Each named square in `places.yaml` becomes a place with a point and a radius. Some names cover several squares, so several places can share a name
 - An entry with no source marker gets source `desktop` (see Tagging)
-- Order: back up repa, do a trial run on a copy, compare the counts, then do the real run. The script only reads from the old system
-- The trial run lists the unmatched place names, the missing files, and the files with no entry
+- Order: back up repa, run the script, and compare the counts. The script only reads from the old system
+- The script lists the unmatched place names, the missing files, and the files with no entry
 
 Found in the old code (2026-12-31):
 - Times: an entry typed in the browser has the Mac's clock time, or a time typed by hand. Its location came from the browser on the same Mac, so the two agree if the Mac's clock followed the travel
 - Email, Notes, and reMarkable entries have no location unless they had a `place:` tag, and the old system dropped the UTC offset of emails and reMarkable pages. So they get New York, also when they were written elsewhere. Except on converted reMarkable pages, their clock time still shows as before, but the offset can be wrong
 - Until April 2020, an entry with no location got a default place, in the same timezone as New York. Those can't be told apart from real locations
-- Locations: the browser and `places.yaml` give geohashes of 12 characters. A name such as "greece" has only geohash letters, so check the length too, and list the unclear ones in the trial run
+- Locations: the browser and `places.yaml` give geohashes of 12 characters. A name such as "greece" has only geohash letters, so the script checks the length too, and marks the unclear ones in its list
 - Place names typed as `place:` tags were saved in lowercase, with `.` changed to `_`
 - Files: `image` on an entry holds the file name without its extension, and `pdf` is true for a PDF. The file is `static/data/images/<last character of the name>/<name>.png`, or `.pdf`. An entry has one file at most
 - Old images became PNGs, but the Pillow version in use since at least October 2022 (9.3.0) keeps the EXIF, so those can still have a location
@@ -61,7 +75,7 @@ Found in the old code (2026-12-31):
 Still to check, or to watch for:
 - Winter reMarkable pages: they should be 5 hours late, and summer pages 4. If winter pages are 4 hours late too, the clock isn't on UTC
 - Emailed reMarkable pages: look at a few, to see that their times are right
-- A reMarkable page whose time was corrected by hand in the old system: the conversion would shift it again, and nothing on the entry marks it
+- A reMarkable page whose time was corrected by hand in the old system: the conversion shifted it again, and nothing on the entry marks it
 - Edit history: its times come from the Mac's clock, also on reMarkable pages, so they get no UTC conversion
 
 ### Entries
@@ -110,6 +124,7 @@ Still to check, or to watch for:
 - The worker can send email (SMTP settings in config), for to-dos
 - Long audio (meetings) is transcribed in chunks
 - Search filters by time range, place, tags, type, source, and whether an entry has attachments, plus "entries similar to this one"
+- Source filter: `source:remarkable` in the search text, so it also works as a stream and as a pinned search, and a menu in a stream's filters. The menu alone isn't enough, because a stream starts from an entry or a search (built 2027-01-01)
 - Search defaults to hybrid (keyword plus meaning); quoted phrases match exactly; mode is an optional override; if embeddings are unavailable, it falls back to keyword and says so
 - Attachments can be added to and removed from an existing entry, and fetched with their thumbnails; the request size limit allows hour-long audio (about 60 MB)
 - Every content change is a full content edit; the API has no append or checklist operations for now, since no client needs them (decided 2026-12-25)
@@ -226,7 +241,7 @@ Still to check, or to watch for:
   - `date:` becomes the entry's time in the same way
   - If no place matches, or the date can't be read, the tag stays, so nothing is lost
   - Names match by the same rules as in the transfer. Email, Notes, and the desktop app split tags at spaces, so a name of two words needs a form like `place:new-york`, and a hyphen must match a space
-  - It needs the list of places, which the transfer fills in
+  - It needs the list of places, which the transfer filled in
 
 ### Location
 - A GeoJSON point with a 2dsphere index, plus accuracy when the device reports it
@@ -385,7 +400,7 @@ The core replaces the stub and keeps its routes, so the desktop app and the inte
 4. Backup routine, with a tested restore (done 2026-12-26; moved up 2026-12-25, because the Notes interface deletes each note after posting it)
 5. Recents, pins, tags, places, streams, and keyword search; the desktop app can switch from the stub now (done 2026-12-27)
 6. Worker endpoints: find unprocessed entries, and write transcripts, tags, and vectors (done 2026-12-27; the worker is separate, see Processing pipeline)
-7. Migration of the old entries (see The transfer)
+7. Migration of the old entries (done 2027-01-01; see The transfer)
 8. Search by meaning, which needs vectors from a worker first
 
 ## First steps
